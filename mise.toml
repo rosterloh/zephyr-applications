@@ -161,10 +161,24 @@ mise run patch-zephyr
 # Infineon: only the radio firmware under img/. Its flash-loader blobs are
 # debugger-only and fetched from a moving upstream branch, so their pinned
 # checksums break without warning (PSE84_SMIF.FLM, 2026-10-22).
-run = [
-  "west blobs fetch hal_espressif",
-  "west blobs fetch hal_infineon --allow-regex 'img/'",
-]
+run = """
+set -e
+# Claude Code cloud sessions refuse github.com/<o>/<r>/raw/ URLs but allow
+# raw.githubusercontent.com, so on failure fetch from there and check sha256.
+fallback() {
+    west blobs list "$1" --format '{status} {sha256} {path} {abspath} {url}' |
+    while read -r st sha path abspath url; do
+        [ "$st" = A ] && continue
+        echo "$path" | grep -qE "$2" || continue
+        raw=$(echo "$url" | sed -E 's#^https://github.com/([^/]+)/([^/]+)/raw/#https://raw.githubusercontent.com/\\1/\\2/#')
+        mkdir -p "$(dirname "$abspath")"
+        curl -fsSL -o "$abspath" "$raw"
+        echo "$sha  $abspath" | sha256sum -c --quiet -
+    done
+}
+west blobs fetch hal_espressif || fallback hal_espressif .
+west blobs fetch hal_infineon --allow-regex 'img/' || fallback hal_infineon '^img/'
+"""
 description = "Fetch required binary blobs: Espressif HAL (WiFi/BLE firmware) and Infineon HAL radio firmware (CYW43439 for pico_fw, Nicla Vision)."
 
 [tasks."sdk-install"]
@@ -195,7 +209,30 @@ fi
 
 west sdk install --version "$SDK_VER" \
   ${GITHUB_TOKEN:+--personal-access-token "$GITHUB_TOKEN"} \
-  -t $TOOLCHAINS
+  -t $TOOLCHAINS && exit 0
+
+# Claude Code cloud sessions: the GitHub API (release list) is refused, but
+# release downloads work. Linux x86_64 only.
+echo "west sdk install failed -- downloading release assets directly"
+URL="https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v${SDK_VER}"
+TMP=$(mktemp -d)
+cd "$TMP"
+curl -fsSL -o sha256.sum "$URL/sha256.sum"
+FILES=""
+[ -d "$SDK_DIR" ] || FILES="zephyr-sdk-${SDK_VER}_linux-x86_64_minimal.tar.xz"
+for tc in $TOOLCHAINS; do
+    [ -d "${SDK_DIR}/gnu/${tc}" ] || FILES="$FILES toolchain_gnu_linux-x86_64_${tc}.tar.xz"
+done
+for f in $FILES; do curl -fsSLO "$URL/$f"; done
+grep -E " ($(echo $FILES | tr ' ' '|'))$" sha256.sum | sha256sum -c -
+for f in $FILES; do
+    case $f in
+        zephyr-sdk-*) tar -xJf "$f" -C "$HOME" ;;
+        *) mkdir -p "${SDK_DIR}/gnu" && tar -xJf "$f" -C "${SDK_DIR}/gnu" ;;
+    esac
+done
+cd / && rm -rf "$TMP"
+"${SDK_DIR}/setup.sh" -c
 """
 
 [tasks."qemu-install"]
@@ -238,7 +275,10 @@ mkdir -p "$DEST"
 for t in xtensa riscv32; do
     TARBALL="qemu-${t}-softmmu-${VER}-${ARCH}.tar.xz"
     echo "Fetching ${TARBALL} (${REL})"
-    gh release download "$REL" --repo espressif/qemu -p "$TARBALL" -p '*checksum.sha256' -D "$TMP" --clobber
+    # Plain release URLs, not `gh release download`: Claude Code cloud sessions refuse the GitHub API.
+    for f in "$TARBALL" "qemu-${VER}-checksum.sha256"; do
+        curl -fsSL -o "${TMP}/${f}" "https://github.com/espressif/qemu/releases/download/${REL}/${f}"
+    done
     # Verify before extracting: this is a prebuilt binary off the network.
     (cd "$TMP" && grep -F " *${TARBALL}" ./*checksum.sha256 | sha256sum -c -)
     # Each tarball unpacks to a top-level qemu/; merge them as the copy path does.
