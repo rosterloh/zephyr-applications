@@ -42,6 +42,8 @@ __pycache__/
 !/.claude/
 /.claude/*
 !/.claude/skills
+!/.claude/settings.json
+!/.claude/hooks/
 
 # misc
 *.pdf

@@ -70,10 +70,9 @@ app here uses protobuf. `protoc` comes from `mise.toml`.
 
 ## CI and native_sim
 
-CI (`.github/workflows`) builds `rasprover --sysbuild`, `data_collection
---sysbuild`, `embedded_vision`, `force_sensor`, `joystick_controller`,
-`motor_controller` and `pico_fw` on their default boards. It builds no
-native_sim target, and macOS can't build native_sim either. Suites also list
+CI (`.github/workflows/build.yml`) builds the affected apps in its `MATRIX` on
+their default boards and runs `mise run test --runnable` (twister, native_sim
+and the Espressif QEMU boards) in 3 shards. macOS can't build native_sim. Suites also list
 the Espressif QEMU boards `waveshare_esp32_s3_eth/esp32s3/procpu/qemu` (Xtensa)
 and `adafruit_qt_py_esp32c3/esp32c3/qemu` (RISC-V) in `integration_platforms`.
 They run on a Mac after `mise run qemu-install`, and CI runs them too. Only
