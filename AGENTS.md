@@ -1,134 +1,51 @@
 # Working in this repo
 
-Zephyr workspace driven by `mise` (tool versions + task runner) + `uv` (Python dependency lock/venv) + `west` (Zephyr meta-tool). Read this before running anything.
+Tools come from `mise.toml`, Python packages from `uv.lock`, Zephyr and modules from `west.yml` into `deps/`.
 
-## Python environment: always `mise run` / `mise x --`
+## Run everything through mise
 
-`mise.toml` pins the Python and `uv` versions and activates `.venv/` automatically for any `mise run <task>` or `mise x --` invocation. You never activate the venv yourself.
+`mise run <task>` and `mise x -- <cmd>` activate the pinned Python and `.venv/`. Bare `west`, `python`, `pip` or `pytest` hit the wrong interpreter. Missing Python package: add it to `pyproject.toml` and `mise run sync`, never `pip install`. In a sub-shell or background job, prefix the inner command too (`nohup mise x -- west build … &`).
 
-```bash
-mise run <task> [args]      # tasks (preferred) — see below
-mise x -- west <args>       # ad-hoc west calls outside a task
-mise x -- python <script>   # ad-hoc python
-```
-
-Forbidden:
-
-- `source .venv/bin/activate` — don't activate, don't suggest activating.
-- Bare `west`, `python`, `pip`, `pytest` outside `mise run`/`mise x --`. They will hit the wrong interpreter or fail entirely.
-- `pip install …` — dependencies are pinned in `pyproject.toml`/`uv.lock`; use `mise run sync` (`uv sync`) if something is missing and check in the lockfile.
-
-If a command needs a sub-shell or background invocation, prefix the inner command with `mise x --` too (e.g. `nohup mise x -- west build … &`).
-
-## Build apps via `mise run app`, not bare `west build`
-
-Per-app build dirs live at `builds/<app>/`. The `app` task takes a bare app name, looks up the per-app default board (and an allowed-board list), and builds. Pass `--board` to override; pass `--sysbuild` for MCUboot integration.
+## Build and test
 
 ```bash
-mise run app motor_controller                       # default: robotis_openrb_150
-mise run app joystick_controller                    # default: adafruit_qt_py_esp32s3/esp32s3/procpu
-mise run app embedded_vision                        # default: arduino_nicla_vision
-mise run app force_sensor                           # default: adafruit_qt_py_esp32c3
-mise run app pico_fw                                # default: rpi_pico/rp2040/w
-mise run app rasprover --sysbuild                   # rasprover hw build (ros_driver/esp32 + MCUboot)
-mise run app rasprover --board native_sim/native/64 # rasprover native_sim
-mise run flash motor_controller                     # flash a previously built app
+mise run app <app> [--board <qualifier>] [--sysbuild]   # → builds/<app>/
+mise run agent-build <app> [...]                        # same, log in logs/<app>-build.log, prints only the tail
+mise run test [--runnable] [<app>...]                   # twister on each suite's integration_platforms → twister-out/
 ```
 
-A board outside the app's allowed list is rejected — update the `case` in `mise.toml`'s `app` task to add new boards.
+- Each app's default board and allowed boards are the `case` in `mise.toml`'s `app` task; add a board there before `--board` accepts it.
+- `native_sim` suites are Linux-only. The Espressif `/qemu` platforms need `mise run qemu-install` first.
+- Calling `west build` directly: pass `--build-dir builds/<app>` (bare app name), never a top-level `build/`.
+- CI builds and tests only the apps a PR can affect (`scripts/ci/affected-apps.sh`); anything shared (`boards/`, `west.yml`, `mise.*`, `scripts/`, the workflow) runs everything. Add an app to `MATRIX` in `.github/workflows/build.yml` for CI to build it.
 
-For agent-driven builds where you want truncated logs (and a full log on disk), use `agent-build`. It accepts the same args as `app` and writes the full log to `logs/<app>-build.log`:
+## Done means a test passed
 
-```bash
-mise run agent-build motor_controller
-# → builds with -p always, writes logs/motor_controller-build.log,
-#   prints last 5 lines on success, last 50 on failure.
-# Override tail counts with TAIL_S / TAIL_F.
-```
-
-Run the ztest suites with twister via `test`. With no `--platform` it uses each suite's `integration_platforms`; on macOS the `native_sim` ones are skipped (Linux-only) and the Espressif `/qemu` ones (`waveshare_esp32_s3_eth/esp32s3/procpu/qemu`, `adafruit_qt_py_esp32c3/esp32c3/qemu`) need `mise run qemu-install` first. Output goes to `twister-out/`.
-
-```bash
-mise run test                                       # every suite under applications/
-mise run test protective_stop                       # one app's suites
-mise run test --runnable joystick_controller rasprover  # several apps, skip build-only scenarios (as CI does)
-```
-
-CI routes by change: `scripts/ci/affected-apps.sh` maps a PR's diff to apps, and only those are built and tested. Touching anything shared (`boards/`, `west.yml`, `mise.*`, `scripts/`, the workflow) runs everything. Add an app to the `MATRIX` in `.github/workflows/build.yml` to have CI build it.
-
-If you must call `west build` directly, always pass `--build-dir builds/<app>` so artifacts don't pollute the repo root, and use the bare app name (e.g. `builds/motor_controller`, not `builds/applications/motor_controller`).
-
+When a change has behaviour a native_sim, QEMU or HIL test can observe (as `prusa_cam`'s integration suite does), write that test first and make it the pass/fail check. A bench checklist in the PR body is only for what no test can reach. Say how the change was verified: build only, native_sim/QEMU, or hardware.
 
 ## Workspace updates
 
 ```bash
-mise run setup            # first-time: west update + SDK install + blobs + zenoh patch
-mise run west-update      # refresh deps/ after pulling new manifest revisions
-mise run sdk-install      # reinstall SDK toolchains (version pinned in deps/zephyr/SDK_VERSION)
-mise run check-skills     # after west-update: flag Zephyr API drift in the skills
+mise run setup         # first time: west update + SDK + blobs + patches
+mise run west-update   # after pulling a new manifest revision; then:
+mise run check-skills  # flags CONFIG_* symbols in the skills that Zephyr renamed or removed
 ```
 
-**Use the `zephyr` skill for any firmware work here**, plus the local
-`zephyr-workspace` skill for this repo's tasks, board roots and example apps.
+`check-skills` matters because assigning a renamed or removed symbol in a handwritten fragment (`prj.conf`, `boards/*.conf`, `--extra-conf`) aborts the Kconfig stage (`error: Aborting due to Kconfig warnings`): a stale skill sends you into a build failure whose cause is a doc. It does not catch C API drift; read `doc/releases/migration-guide-*.rst` for that. Fix the shared `zephyr` skill in dotfiles (it is workspace-neutral); facts about this repo go in the `zephyr-workspace` skill.
 
-**Run `check-skills` after every `west-update`.** It runs the checker bundled
-with the shared `zephyr` skill (`~/.agents/skills/zephyr/scripts/check_symbols.py`,
-authored in dotfiles `packages/agents/skills/zephyr`). It validates every
-`CONFIG_*` cited in that skill and in this repo's `.agents/skills/` against the
-Kconfig tree in `deps/`, and warns (without failing) when the skill's
-`Validated against:` stamp no longer matches the Zephyr checkout. The shared
-skill is used by other Zephyr workspaces too, so keep it workspace-neutral and
-fix or re-stamp it in dotfiles. Facts about this repo go in `zephyr-workspace`.
-It also checks each skill's structure: every `references/*.md` pointer resolves,
-every reference file is reachable from its `SKILL.md`, and every skill carries a
-`## Validation Checklist`.
-Assigning a renamed or removed symbol in a handwritten fragment (`prj.conf`,
-`boards/*.conf`, `--extra-conf`) aborts the Kconfig stage outright —
-`scripts/kconfig/kconfig.py` sets `warn_assign_undef` for handwritten input and
-then turns the warning into `error: Aborting due to Kconfig warnings`. A stale
-skill therefore sends you into a build failure whose real cause is a doc, not
-your code.
-It is deliberately *not* part of `west-update` — doc drift should not fail a
-dependency update. Deeper API drift (function signatures, removed C APIs) is not
-covered and still needs a manual pass over `doc/releases/migration-guide-*.rst`.
+`west.yml` clones only the modules in `name-allowlist`. Don't drop modules from it to fix missing-symbol errors without checking what depends on them.
 
-The west.yml uses `name-allowlist` to clone only the modules these apps need; do not remove modules from that list to "fix" missing-symbol errors without checking what depends on them.
+## Things the tree doesn't tell you
 
-## Layout
-
-- `applications/<app>/` — Zephyr apps (`prj.conf`, `CMakeLists.txt`, `src/`, optional `boards/<board>.overlay`).
-- `applications/common/<module>/` — application code shared by more than one app, each module carrying its own `<module>.cmake` and `Kconfig`. An app opts in with `include(${CMAKE_CURRENT_LIST_DIR}/../common/<module>/<module>.cmake)` plus `rsource "../common/<module>/Kconfig"`. The fragment adds its sources to the `app` target rather than declaring a `zephyr_library()`: Zephyr reads `ZEPHYR_LIBS` before the application's CMakeLists runs, so a library registered there compiles but never links. Not an app itself: nothing enumerates this directory.
-- `boards/<vendor>/<board>/` — out-of-tree board definitions.
-- `deps/zephyr/` — Zephyr tree (managed by west, gitignored).
-- `deps/modules/lib/rosterloh-drivers/` — out-of-tree drivers repo. Tracks `main` via west.yml. Local edits during PR development are fine; commit them in that repo, not this one.
-- `deps/modules/lib/zenoh/` — zenoh-pico, patched by `mise run patch-zenoh`.
-- `zephyr/patches.yml` (zenoh-pico) + `zephyr/patches-zephyr.yml` (Zephyr) + `zephyr/patches/` — patches applied to west modules by `west patch apply` (driven by `patch-zenoh` / `patch-zephyr`, both run by `west-update`). One manifest per module, since `checkout-command` runs in every module a manifest names. Editing a patch file means updating its `sha256sum`.
-- `builds/<app>/` — build outputs (gitignored).
-- `logs/` — `agent-build` log destination.
+- `applications/common/<module>/` is shared app code, opted into with `include(.../common/<module>/<module>.cmake)` plus `rsource "../common/<module>/Kconfig"`. Its fragment adds sources to the `app` target, not a `zephyr_library()`: Zephyr reads `ZEPHYR_LIBS` before the app's CMakeLists runs, so such a library compiles but never links.
+- `deps/modules/lib/rosterloh-drivers/` is the `rosterloh/zephyr-drivers` repo. Branch, commit and PR there, then `mise run west-update` after it merges. Never vendor its files here.
+- Fixes to Zephyr and zenoh-pico not yet upstream are patch files under `zephyr/patches/`, applied by `west patch` (`zephyr/patches.yml`, `zephyr/patches-zephyr.yml`; one manifest per module). Editing a patch means updating its `sha256sum`. The `zephyr-workspace` skill has the add/retire procedure.
+- Run west from the workspace root, not from inside `deps/zephyr`.
 
 ## Formatting
 
-`mise run format` (alias `fmt`) fixes everything in place; `mise run lint` checks without writing. One language at a time: `format:py|c|dts`, `lint:py|c|dts|cmake`.
+`mise run format` fixes in place, `mise run lint` checks (as CI does); per language `format:py|c|dts`, `lint:py|c|dts|cmake`. CMake style is check-only.
 
-- Python: ruff (line-length 120).
-- C / Zephyr code: clang-format using the in-tree `.clang-format`.
-- Devicetree (`.dts`/`.dtsi`/`.overlay`): Zephyr's `dts-linter` from `deps/zephyr/scripts/ci`, with upstream's property and node sorting. Needs Node (lazy mise tool); `npm ci` runs on first use and when Zephyr bumps the linter. CI runs `mise run lint` in the clang-format job.
-- CMake (`CMakeLists.txt`/`*.cmake`): Zephyr's `scripts/cmake/cmake_style.py` (2-space indent, lowercase commands, no space before `(`). Check-only, so `lint:cmake` has no `format:` counterpart.
+## Claude Code
 
-## Out-of-tree modules and PR work
-
-When iterating on `deps/modules/lib/rosterloh-drivers` (or zenoh) you are editing a real git checkout. Standard flow:
-
-1. Branch and commit inside the module dir.
-2. Push and open a PR against that module's repo (e.g. `rosterloh/zephyr-drivers`).
-3. Verify dependent apps still build from this workspace: `mise run app motor_controller`, etc.
-4. After merge: `mise run west-update` to advance the pinned `main` ref locally.
-
-Do **not** vendor module changes into this repo; west owns those paths.
-
-## Don'ts
-
-- Don't `cd deps/zephyr` to run west commands — run them from the workspace root.
-- Don't create a top-level `build/` directory; always pass `--build-dir builds/<app>`.
-- Don't commit `.venv/`, `builds/`, `deps/`, or `logs/` (already gitignored).
-- Don't add a `requirements.txt` or `Pipfile`; deps go in `pyproject.toml` and are locked by `uv`.
+`.claude/settings.json` denies reading secrets (`local.conf`, keys, `.env`), flashing and HIL runs (operator-only), force-push and `git reset --hard`/`git clean`. Its hooks lint each edited file and, before a turn ends with firmware changes, run `mise run lint` and the affected apps' twister suites (`.claude/hooks/`).
