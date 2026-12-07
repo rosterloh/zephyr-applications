@@ -5,7 +5,7 @@
  */
 
 #include <zephyr/logging/log.h>
-LOG_MODULE_REGISTER(app_build_id, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(build_id, LOG_LEVEL_INF);
 
 #include <stdio.h>
 #include <string.h>
