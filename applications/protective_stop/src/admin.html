@@ -47,6 +47,11 @@ button{cursor:pointer}
  <button onclick="setPeer()">Set</button>
 </div>
 
+<div class="row">
+ <label><input type="checkbox" id="clearbonds" onchange="setClearBonds()"> Clear machine bonds on reboot</label>
+ <span class="mut">applies at the next boot</span>
+</div>
+
 <h2>Role</h2>
 <div class="row">
  <select id="role"><option value="stop_only">stop_only</option><option value="operator">operator</option></select>
@@ -158,6 +163,7 @@ async function loadForms() {
   try {
     const s = await call('GET', '/state.json');
     $('role').value = s.role;
+    $('clearbonds').checked = s.clear_bonds_on_boot;
     $('ringoff').value = s.ring_offset;
   } catch (e) { say('state: ' + e.message, true); }
 
@@ -189,6 +195,7 @@ function setPeer() {
   act('machine', 'POST', '/api/pstop_peers?' + q);
 }
 function peer(i, what) { act('slot ' + i, 'POST', `/api/pstop_peers?slot=${i}&${what}=1`); }
+function setClearBonds() { act('clear bonds on boot', 'POST', '/api/pstop_clear_bonds_on_boot?enable=' + ($('clearbonds').checked ? 1 : 0)); }
 function setRole() { act('role', 'POST', '/api/role?role=' + $('role').value); }
 function setRing() { act('ring offset', 'POST', '/api/ring_offset?n=' + $('ringoff').value); }
 function locate(on) { act('locate', 'POST', '/api/ring_led1?on=' + on); }

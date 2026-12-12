@@ -196,8 +196,9 @@ void pstop_api_state(char *buf, size_t cap, struct pstop_api_response *rsp)
 
 	out_printf(&o, "{\"uptime_ms\":%llu,\"fw_ver\":\"%s\",\"fw_sha\":\"%s\",",
 		   (unsigned long long)k_uptime_get(), APP_VERSION_STRING, FW_SHA);
-	out_printf(&o, "\"role\":\"%s\",\"device_id\":%u,", role_str(),
-		   (unsigned int)app_settings_effective_device_id());
+	out_printf(&o, "\"role\":\"%s\",\"device_id\":%u,\"clear_bonds_on_boot\":%s,", role_str(),
+		   (unsigned int)app_settings_effective_device_id(),
+		   app_settings_clear_bonds_on_boot() ? "true" : "false");
 	out_printf(&o, "\"l0\":%u,\"l1\":%u,", pstop_lockstep_last_verdict(0),
 		   pstop_lockstep_last_verdict(1));
 	out_printf(&o, "\"e_hi0\":%d,\"e_lo0\":%d,\"e_hi1\":%d,\"e_lo1\":%d,", hi[0], lo[0], hi[1],
@@ -381,6 +382,39 @@ void pstop_api_pstop_peers(const char *url, char *buf, size_t cap, struct pstop_
 	reply(buf, cap, rsp, 200,
 	      "{\"ok\":true,\"slot\":%u,\"ip\":\"%u.%u.%u.%u\",\"port\":%u,\"id\":%u}", slot,
 	      (ip >> 24) & 0xFFU, (ip >> 16) & 0xFFU, (ip >> 8) & 0xFFU, ip & 0xFFU, port, id);
+}
+
+void pstop_api_clear_bonds(bool post, const char *url, const char *auth, char *buf, size_t cap,
+			   struct pstop_api_response *rsp)
+{
+	char val[4];
+
+	init_rsp(rsp);
+
+	if (!post) {
+		reply(buf, cap, rsp, 200, "{\"ok\":true,\"clear_bonds_on_boot\":%s}",
+		      app_settings_clear_bonds_on_boot() ? "true" : "false");
+		return;
+	}
+
+	if (!admin_ok(auth, buf, cap, rsp)) {
+		return;
+	}
+
+	if ((http_query_get(url, "enable", val, sizeof(val)) != 0) ||
+	    ((strcmp(val, "0") != 0) && (strcmp(val, "1") != 0))) {
+		reply(buf, cap, rsp, 400, "{\"ok\":false,\"error\":\"enable must be 0 or 1\"}");
+		return;
+	}
+
+	if (app_settings_set_clear_bonds_on_boot(val[0] == '1') != 0) {
+		reply(buf, cap, rsp, 500, "{\"ok\":false,\"error\":\"settings write failed\"}");
+		return;
+	}
+	LOG_INF("clear bonds on boot -> %s", (val[0] == '1') ? "on" : "off");
+	reply(buf, cap, rsp, 200,
+	      "{\"ok\":true,\"clear_bonds_on_boot\":%s,\"applies\":\"next_boot\"}",
+	      (val[0] == '1') ? "true" : "false");
 }
 
 void pstop_api_role(bool post, const char *url, const char *auth, char *buf, size_t cap,
