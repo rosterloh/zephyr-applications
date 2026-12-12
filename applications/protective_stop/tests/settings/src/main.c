@@ -189,4 +189,28 @@ ZTEST(app_settings, test_wifi_list_survives_reload)
 	zassert_equal(app_settings_wifi_get(PSTOP_WIFI_MAX, &net), -EINVAL);
 }
 
+ZTEST(app_settings, test_clear_bonds_on_boot_erases_peers)
+{
+	struct pstop_peer peer;
+
+	zassert_false(app_settings_clear_bonds_on_boot(), "default off: peers reload at boot");
+	zassert_ok(app_settings_set_peer(0, 0xC0A80101U, 8890U, 0x99U), "set");
+	zassert_ok(app_settings_set_clear_bonds_on_boot(true), "enable");
+
+	zassert_ok(app_settings_init(), "reboot with the flag on");
+	zassert_true(app_settings_clear_bonds_on_boot(), "flag survives reload");
+	for (int slot = 0; slot < PSTOP_MAX_MACHINES; slot++) {
+		zassert_ok(app_settings_peer_get(slot, &peer));
+		zassert_false(peer.configured, "slot %d cleared at boot", slot);
+	}
+
+	/* Erased from flash, not only from RAM: a later boot without the flag
+	 * must not bring them back.
+	 */
+	zassert_ok(app_settings_set_clear_bonds_on_boot(false), "disable");
+	zassert_ok(app_settings_init(), "reboot with the flag off");
+	zassert_ok(app_settings_peer_get(0, &peer));
+	zassert_false(peer.configured, "erase persisted");
+}
+
 ZTEST_SUITE(app_settings, NULL, suite_setup, NULL, NULL, NULL);

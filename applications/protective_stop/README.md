@@ -33,6 +33,7 @@ An HTTP server on port 80 (8080 on native_sim) speaks upstream's
 | `POST /api/pstop_peers?slot=N&ip=&port=[&id=0x..]` | none | set a machine slot; `&clear=1` idles it, `&rebond=1` is the way out of REJECTED |
 | `POST /api/pstop_peer?ip=&port=` | none | legacy single-machine form, slot 0 |
 | `GET/POST /api/role[?role=operator\|stop_only]` | admin | live, no reboot |
+| `GET/POST /api/pstop_clear_bonds_on_boot[?enable=0\|1]` | GET none, POST admin | erase the machine peer table at boot; applies at the next boot; default off |
 | `POST /api/ring_offset?n=0..15` | none | which physical pixel is LED 1; persisted |
 | `POST /api/ring_led1?on=0\|1` | none | locate: only LED 1, white; expires after 5 min |
 | `GET /api/health` | none | lifetime wear counters and warnings (upstream's format) |
