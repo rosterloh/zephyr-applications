@@ -401,13 +401,11 @@ static int apply_post(char *body, size_t len)
 	if (got & BIT(19)) {
 		c.auto_gain = p.auto_gain;
 	}
-	/* Its own store; write-only, never in the config reply. */
-	if ((got & BIT(20)) &&
-	    (!IS_ENABLED(CONFIG_PRUSA_CAM_ESPHOME) || ha_set_key(p.ha_key) < 0)) {
+	/* Keys are checked before cfg_set(), so a bad one saves nothing. */
+	if ((got & BIT(20)) && (!IS_ENABLED(CONFIG_PRUSA_CAM_ESPHOME) || !ha_key_ok(p.ha_key))) {
 		memset(&c, 0, sizeof(c));
 		return -EINVAL;
 	}
-	/* Checked before cfg_set(), so a bad key saves nothing. */
 	cfg_printer_get(&pr);
 	if (((got & BIT(21)) && parse_ip(p.printer_ip, &pr.ip) < 0) ||
 	    ((got & BIT(22)) && !cfg_printer_key_ok(p.printer_key))) {
@@ -420,11 +418,14 @@ static int apply_post(char *body, size_t len)
 	}
 	ret = cfg_set(&c);
 	memset(&c, 0, sizeof(c));
-	/* Its own store too; the key is write-only. */
+	/* Their own stores; the keys are write-only, never in the config reply. */
 	if (ret == 0 && (got & (BIT(21) | BIT(22)))) {
 		ret = cfg_printer_set(&pr);
 	}
 	memset(&pr, 0, sizeof(pr));
+	if (IS_ENABLED(CONFIG_PRUSA_CAM_ESPHOME) && ret == 0 && (got & BIT(20))) {
+		ret = ha_set_key(p.ha_key);
+	}
 	return ret;
 }
 

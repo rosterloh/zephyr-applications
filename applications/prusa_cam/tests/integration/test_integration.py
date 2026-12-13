@@ -8,6 +8,8 @@ shell and WiFi; see README.md in this directory.
 """
 
 import base64
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -21,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from twister_harness import DeviceAdapter, Shell
 
 SERVICE_PORT = 18080  # CONFIG_PRUSA_CAMERA_PORT in tests.yaml
@@ -287,6 +290,52 @@ def test_home_assistant(host: str) -> None:
     # The ESPHome API listens; Noise itself is covered by the esphome_api tests.
     with socket.create_connection((host.split(":")[0], 6053), timeout=10):
         pass
+
+
+def ha_handshake(host: str, psk: bytes) -> bytes:
+    """Send the first Noise_NNpsk0 message to the ESPHome API and return the reply payload.
+
+    It starts 0x00 when the device holds psk, else 0x01 and the reason.
+    """
+
+    def sha256(data: bytes) -> bytes:
+        return hashlib.sha256(data).digest()
+
+    def hkdf(ck: bytes, ikm: bytes, n: int) -> list[bytes]:
+        temp, out = hmac.digest(ck, ikm, "sha256"), [b""]
+        for i in range(1, n + 1):
+            out.append(hmac.digest(temp, out[-1] + bytes([i]), "sha256"))
+        return out[1:]
+
+    h = ck = sha256(b"Noise_NNpsk0_25519_ChaChaPoly_SHA256")
+    h = sha256(h + b"NoiseAPIInit\x00\x00")
+    ck, temp_h, k = hkdf(ck, psk, 3)
+    h = sha256(h + temp_h)
+    # The device checks only this message's MAC before answering, so e needs no private half.
+    e = os.urandom(32)
+    h = sha256(h + e)
+    ck, k = hkdf(ck, e, 2)
+    tag = ChaCha20Poly1305(k).encrypt(bytes(12), b"", h)
+
+    with socket.create_connection((host.split(":")[0], 6053), timeout=10) as sock:
+        rx = sock.makefile("rb")
+
+        def exchange(payload: bytes) -> bytes:
+            sock.sendall(b"\x01" + len(payload).to_bytes(2, "big") + payload)
+            head = rx.read(3)
+            return rx.read(int.from_bytes(head[1:], "big"))
+
+        exchange(b"")  # ClientHello
+        return exchange(b"\x00" + e + tag)
+
+
+def test_rejected_post_keeps_ha_key(host: str) -> None:
+    key = bytes(range(32))  # stored by test_home_assistant
+    assert ha_handshake(host, key)[:1] == b"\x00"
+    other = base64.b64encode(bytes(32)).decode()
+    assert post_json(f"http://{host}/api/config", {"ha_key": other, "printer_key": "bad key"})[0] == 400
+    assert ha_handshake(host, key)[:1] == b"\x00"
+    assert ha_handshake(host, bytes(32)) == b"\x01Handshake MAC failure"
 
 
 def test_snapshot(host: str, native: bool) -> None:
