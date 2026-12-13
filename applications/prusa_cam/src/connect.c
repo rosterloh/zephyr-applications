@@ -174,12 +174,15 @@ static enum prusa_camera_next step(const struct prusa_camera_auth *auth, const s
 	return next;
 }
 
-static void connect_thread(void *p1, void *p2, void *p3)
+void connect_run(void)
 {
 	struct cfg c;
 	struct prusa_camera_auth auth = {.token = c.token, .fingerprint = cfg_fingerprint()};
 	uint32_t fails = 0;
 	bool stopped = false;
+
+	/* main's priority would let a TLS handshake starve the web server and stream */
+	k_thread_priority_set(k_current_get(), K_LOWEST_APPLICATION_THREAD_PRIO);
 
 	while (true) {
 		uint32_t wait;
@@ -210,9 +213,6 @@ static void connect_thread(void *p1, void *p2, void *p3)
 	}
 }
 
-K_THREAD_DEFINE(connect_tid, CONFIG_PRUSA_CAM_CONNECT_STACK_SIZE, connect_thread, NULL, NULL, NULL,
-		K_LOWEST_APPLICATION_THREAD_PRIO, 0, SYS_FOREVER_MS);
-
 int connect_init(void)
 {
 	int ret = prusa_camera_init("prusa_cam/" APP_VERSION_STRING);
@@ -222,7 +222,6 @@ int connect_init(void)
 	}
 	net_mgmt_init_event_callback(&addr_cb, addr_event, NET_EVENT_IPV4_ADDR_ADD);
 	net_mgmt_add_event_callback(&addr_cb);
-	k_thread_start(connect_tid);
 	return 0;
 }
 
