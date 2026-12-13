@@ -40,7 +40,8 @@ class FakeService(ThreadingHTTPServer):
         super().__init__(("0.0.0.0", SERVICE_PORT), Handler)
         self.requests: list[tuple[str, str, dict[str, str], bytes]] = []
         self.status = 204
-        self.printer_state: str | None = None  # PrusaLink's printer.state; None answers 404
+        # PrusaLink's printer.state; None answers 404, an int answers that status.
+        self.printer_state: str | int | None = None
         self.lock = threading.Lock()
 
     def wait_for(self, method: str, path: str, timeout: float = 30) -> tuple[dict[str, str], bytes]:
@@ -52,6 +53,12 @@ class FakeService(ThreadingHTTPServer):
                         return headers, body
             time.sleep(0.2)
         pytest.fail(f"no {method} {path}; got {[(m, p) for m, p, _, _ in self.requests]}")
+
+    def wait_count(self, method: str, path: str, n: int, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        while self.count(method, path) < n:
+            assert time.monotonic() < deadline, f"{self.count(method, path)} of {n} {method} {path}"
+            time.sleep(0.2)
 
     def clear(self) -> None:
         with self.lock:
@@ -81,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
         # Shaped like a Buddy firmware (MK4/Core One) reply.
         body = (
             b""
-            if state is None
+            if not isinstance(state, str)
             else json.dumps(
                 {
                     "storage": {"path": "/usb/", "name": "usb", "read_only": False},
@@ -100,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
                 }
             ).encode()
         )
-        self.send_response(404 if state is None else 200)
+        self.send_response(200 if isinstance(state, str) else state or 404)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -358,7 +365,10 @@ def test_uploads_only_while_printing(service: FakeService, host: str) -> None:
         printer = s.getsockname()[0]
     service.status = 204
     service.printer_state = "IDLE"
-    assert post_json(f"http://{host}/api/config", {"printer_key": "bad key"})[0] == 400
+    # A bad key rejects the whole POST: nothing in it is saved.
+    name = json.loads(get(f"http://{host}/api/config")[2])["name"]
+    assert post_json(f"http://{host}/api/config", {"name": "renamed", "printer_key": "bad key"})[0] == 400
+    assert json.loads(get(f"http://{host}/api/config")[2])["name"] == name
     status, cfg = post_json(f"http://{host}/api/config", {"printer_ip": printer, "printer_key": "abcDEF123"})
     assert status == 200 and cfg["printer_ip"] == printer and cfg["printer_key_set"] is True
     assert "printer_key" not in cfg
@@ -381,6 +391,12 @@ def test_uploads_only_while_printing(service: FakeService, host: str) -> None:
     service.clear()
     service.wait_for("PUT", "/v1/snapshot", timeout=30)
 
+    # Still printing: the second upload is past the one a print's end allows.
+    for state in ("PAUSED", "ATTENTION"):
+        service.printer_state = state
+        service.clear()
+        service.wait_count("PUT", "/v1/snapshot", 2, timeout=40)
+
     # One more upload as the print ends, then none.
     service.printer_state = "FINISHED"
     service.clear()
@@ -392,6 +408,12 @@ def test_uploads_only_while_printing(service: FakeService, host: str) -> None:
     service.clear()
     service.wait_for("PUT", "/v1/snapshot", timeout=30)
     assert json.loads(get(f"http://{host}/api/status")[2])["printer"] == "unreachable"
+
+    # A rejected key (wrong, or none set) uploads too, and says why.
+    service.printer_state = 401
+    service.clear()
+    service.wait_count("PUT", "/v1/snapshot", 2, timeout=40)
+    assert json.loads(get(f"http://{host}/api/status")[2])["printer"] == "key rejected"
 
     status, cfg = post_json(f"http://{host}/api/config", {"printer_ip": ""})
     assert status == 200 and cfg["printer_ip"] == ""

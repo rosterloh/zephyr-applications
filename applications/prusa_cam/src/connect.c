@@ -109,8 +109,8 @@ static int send_info(const struct prusa_camera_auth *auth, const struct cfg *c)
 
 /*
  * With a printer set, snapshots go up only while it prints, plus one when a
- * print ends so Connect shows the result. An unreachable printer uploads as
- * if none were set.
+ * print ends so Connect shows the result. A printer that does not answer or
+ * rejects the key uploads as if none were set.
  */
 static bool printer_allows_upload(void)
 {
@@ -133,7 +133,10 @@ static bool printer_allows_upload(void)
 	memset(&p, 0, sizeof(p));
 
 	k_mutex_lock(&status_lock, K_FOREVER);
-	strcpy(status.printer, ret == 0 ? state : ret == -ENOENT ? "" : "unreachable");
+	strcpy(status.printer, ret == 0                   ? state
+			       : ret == -ENOENT           ? ""
+			       : ret == 401 || ret == 403 ? "key rejected"
+							  : "unreachable");
 	k_mutex_unlock(&status_lock);
 
 	if (ret != 0) {

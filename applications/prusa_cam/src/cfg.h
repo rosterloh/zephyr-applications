@@ -66,6 +66,9 @@ int cfg_set(const struct cfg *in);
 
 void cfg_printer_get(struct cfg_printer *out);
 
+/* At most CFG_PRINTER_KEY_MAX letters and digits. */
+bool cfg_printer_key_ok(const char *key);
+
 /* Validate and persist; -EINVAL leaves the stored value untouched. */
 int cfg_printer_set(const struct cfg_printer *in);
 

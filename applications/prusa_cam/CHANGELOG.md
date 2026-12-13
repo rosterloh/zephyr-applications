@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Uploads only while the printer prints: set the printer's address and
   PrusaLink API key and the camera polls PrusaLink each interval, uploading
   while it is PRINTING, PAUSED or ATTENTION and once more as the print ends.
-  An unreachable printer uploads as before.
+  A printer that does not answer or rejects the key uploads as before and shows
+  as `unreachable` or `key rejected`.
 
 ### Fixed
 

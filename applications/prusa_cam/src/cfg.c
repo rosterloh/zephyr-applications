@@ -141,20 +141,29 @@ void cfg_printer_get(struct cfg_printer *out)
 	k_mutex_unlock(&cfg_lock);
 }
 
-int cfg_printer_set(const struct cfg_printer *in)
+bool cfg_printer_key_ok(const char *key)
 {
-	struct cfg_printer tmp = *in;
-	size_t len = strnlen(tmp.key, sizeof(tmp.key));
-	int ret;
+	size_t len = strnlen(key, CFG_PRINTER_KEY_MAX + 1);
 
 	/* Goes into a request header as is. */
 	if (len > CFG_PRINTER_KEY_MAX) {
-		return -EINVAL;
+		return false;
 	}
 	for (size_t i = 0; i < len; i++) {
-		if (!isalnum((unsigned char)tmp.key[i])) {
-			return -EINVAL;
+		if (!isalnum((unsigned char)key[i])) {
+			return false;
 		}
+	}
+	return true;
+}
+
+int cfg_printer_set(const struct cfg_printer *in)
+{
+	struct cfg_printer tmp = *in;
+	int ret;
+
+	if (!cfg_printer_key_ok(tmp.key)) {
+		return -EINVAL;
 	}
 
 	k_mutex_lock(&cfg_lock, K_FOREVER);

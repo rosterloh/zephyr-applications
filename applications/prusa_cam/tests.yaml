@@ -40,7 +40,7 @@ tests:
     sysbuild: true
     platform_allow:
       - dfrobot_esp32s3_ai_cam/esp32s3/procpu
-    timeout: 420
+    timeout: 480
     extra_configs:
       - CONFIG_PRUSA_CAMERA_TLS=n
       - CONFIG_PRUSA_CAMERA_PORT="18080"

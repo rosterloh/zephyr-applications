@@ -100,7 +100,8 @@ the printer under Settings > Network > PrusaLink), the camera asks the printer f
 its state (`GET /api/v1/status`, `X-Api-Key`, plain HTTP on port 80) each interval
 and uploads snapshots only while it is PRINTING, PAUSED or ATTENTION, plus one
 more as the print ends. Camera-info, `prusa snap` and the connection test still go
-through. If the printer does not answer, uploads run as if none were set.
+through. If the printer does not answer or rejects the key, uploads run as if
+none were set; `prusa show` and the page say `unreachable` or `key rejected`.
 `prusa set printer_ip 0` turns it off. The local snapshot, the stream and Home
 Assistant are not affected.
 

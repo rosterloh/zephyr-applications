@@ -407,10 +407,10 @@ static int apply_post(char *body, size_t len)
 		memset(&c, 0, sizeof(c));
 		return -EINVAL;
 	}
-	/* Checked before cfg_set(); the key's characters in cfg_printer_set(). */
+	/* Checked before cfg_set(), so a bad key saves nothing. */
 	cfg_printer_get(&pr);
 	if (((got & BIT(21)) && parse_ip(p.printer_ip, &pr.ip) < 0) ||
-	    ((got & BIT(22)) && strlen(p.printer_key) > CFG_PRINTER_KEY_MAX)) {
+	    ((got & BIT(22)) && !cfg_printer_key_ok(p.printer_key))) {
 		memset(&c, 0, sizeof(c));
 		memset(&pr, 0, sizeof(pr));
 		return -EINVAL;

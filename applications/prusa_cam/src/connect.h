@@ -10,11 +10,12 @@
 #include <stdint.h>
 
 struct connect_status {
-	int64_t last_ms;                     /* uptime of the last attempt, 0 = none */
-	int last_result;                     /* HTTP status, or -errno */
-	uint32_t uploads;                    /* successful snapshot uploads */
-	bool stopped;                        /* refused by the service; waits for a config change */
-	char printer[sizeof("unreachable")]; /* PrusaLink state, "unreachable", or "" for none */
+	int64_t last_ms;  /* uptime of the last attempt, 0 = none */
+	int last_result;  /* HTTP status, or -errno */
+	uint32_t uploads; /* successful snapshot uploads */
+	bool stopped;     /* refused by the service; waits for a config change */
+	/* PrusaLink state, "unreachable", "key rejected", or "" for none */
+	char printer[sizeof("key rejected")];
 };
 
 int connect_init(void);
