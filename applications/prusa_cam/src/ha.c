@@ -76,17 +76,37 @@ ESPHOME_SWITCH_DEFINE(flash, .name = "Flash LED", .icon = "mdi:flash",
 ESPHOME_BUTTON_DEFINE(snapshot, .name = "Upload snapshot", .icon = "mdi:camera",
 		      .on_press = snapshot_press);
 
-int ha_set_key(const char *b64)
-{
-	uint8_t key[32];
-	size_t len = 0U;
-	int ret;
+#define KEY_LEN 32U
 
-	if (base64_decode(key, sizeof(key), &len, (const uint8_t *)b64, strlen(b64)) != 0 ||
-	    len != sizeof(key)) {
+static int key_decode(const char *b64, uint8_t key[KEY_LEN])
+{
+	size_t len = 0U;
+
+	if (base64_decode(key, KEY_LEN, &len, (const uint8_t *)b64, strlen(b64)) != 0 ||
+	    len != KEY_LEN) {
+		memset(key, 0, KEY_LEN);
 		return -EINVAL;
 	}
-	ret = esphome_api_set_psk(key);
+	return 0;
+}
+
+bool ha_key_ok(const char *b64)
+{
+	uint8_t key[KEY_LEN];
+	int ret = key_decode(b64, key);
+
+	memset(key, 0, sizeof(key));
+	return ret == 0;
+}
+
+int ha_set_key(const char *b64)
+{
+	uint8_t key[KEY_LEN];
+	int ret = key_decode(b64, key);
+
+	if (ret == 0) {
+		ret = esphome_api_set_psk(key);
+	}
 	memset(key, 0, sizeof(key));
 	return ret;
 }
