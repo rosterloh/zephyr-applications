@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Uploads only while the printer prints: set the printer's address and
+  PrusaLink API key and the camera polls PrusaLink each interval, uploading
+  while it is PRINTING, PAUSED or ATTENTION and once more as the print ends.
+  A printer that does not answer or rejects the key uploads as before and shows
+  as `unreachable` or `key rejected`.
+
 ### Changed
 
 - 13 KB more free DRAM on the AI-Thinker (97% to 90% used): the AES tables are in flash, and
