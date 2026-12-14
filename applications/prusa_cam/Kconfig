@@ -4,12 +4,6 @@ mainmenu "prusa_cam"
 
 menu "prusa_cam"
 
-config PRUSA_CAM_CONNECT_STACK_SIZE
-	int "Uploader thread stack size"
-	default 6144
-	help
-	  The TLS handshake runs on this stack.
-
 config PRUSA_CAM_STREAM_STACK_SIZE
 	int "MJPEG stream thread stack size"
 	default 2048

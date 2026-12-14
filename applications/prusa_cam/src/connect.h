@@ -9,6 +9,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <zephyr/toolchain.h>
+
 struct connect_status {
 	int64_t last_ms;  /* uptime of the last attempt, 0 = none */
 	int last_result;  /* HTTP status, or -errno */
@@ -19,6 +21,9 @@ struct connect_status {
 };
 
 int connect_init(void);
+
+/* The upload loop; never returns. main() ends here, so it runs on main's stack. */
+FUNC_NORETURN void connect_run(void);
 
 /* Upload a snapshot now (and resend camera info) instead of waiting, printing or not. */
 void connect_kick(void);

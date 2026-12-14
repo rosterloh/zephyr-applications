@@ -327,5 +327,12 @@ int main(void)
 	net_mgmt_init_event_callback(&ipv4_cb, ipv4_added, NET_EVENT_IPV4_ADDR_ADD);
 	net_mgmt_add_event_callback(&ipv4_cb);
 
-	return IS_ENABLED(CONFIG_WIFI) ? app_wifi_init() : 0;
+	if (IS_ENABLED(CONFIG_WIFI)) {
+		ret = app_wifi_init();
+		if (ret < 0) {
+			LOG_ERR("WiFi init failed (%d)", ret);
+		}
+	}
+
+	connect_run();
 }

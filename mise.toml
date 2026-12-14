@@ -5,6 +5,11 @@
 # every Python package exactly. Refresh deliberately with `mise lock --bump`
 # (Dependabot has no mise ecosystem — see .github/dependabot.yml).
 lockfile = true
+# Put .venv/bin and the tools first even when they are already on an inherited
+# PATH behind /usr/bin or ~/.local/bin (as in some agent and IDE shells);
+# otherwise mise keeps their position and system python3 or a user-site
+# clang-format wins.
+activate_aggressive = true
 
 [tools]
 python = "3.15"
