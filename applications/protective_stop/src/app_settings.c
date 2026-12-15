@@ -31,6 +31,7 @@ static struct pstop_peer peers[PSTOP_MAX_MACHINES];
 static uint32_t device_id;
 static uint32_t derived_id;
 static bool is_operator;
+static bool clear_bonds;
 static uint8_t ring_offset;
 
 static K_MUTEX_DEFINE(wifi_lock);
@@ -52,6 +53,13 @@ static int pstop_settings_set(const char *name, size_t len, settings_read_cb rea
 			return -EINVAL;
 		}
 		return (read_cb(cb_arg, &is_operator, sizeof(is_operator)) < 0) ? -EIO : 0;
+	}
+
+	if (settings_name_steq(name, "clear_bonds", &next) && !next) {
+		if (len != sizeof(clear_bonds)) {
+			return -EINVAL;
+		}
+		return (read_cb(cb_arg, &clear_bonds, sizeof(clear_bonds)) < 0) ? -EIO : 0;
 	}
 
 	if (settings_name_steq(name, "ring_off", &next) && !next) {
@@ -107,6 +115,32 @@ static uint32_t derive_device_id(void)
 	return FALLBACK_ID;
 }
 
+static void clear_peers_at_boot(void)
+{
+	char key[32];
+	int failed = 0;
+
+	for (int slot = 0; slot < PSTOP_MAX_MACHINES; slot++) {
+		if (!peers[slot].configured) {
+			continue; /* spare the flash */
+		}
+		(void)snprintf(key, sizeof(key), PSTOP_SETTINGS_ROOT "/peers/%d", slot);
+		if (settings_delete(key) != 0) {
+			failed++;
+		}
+	}
+	/* A failed delete needs no retry: this boot starts empty either way, and
+	 * the next boot, with the flag still set, deletes again.
+	 */
+	(void)memset(peers, 0, sizeof(peers));
+	if (failed != 0) {
+		LOG_ERR("clear bonds on boot: %d slot(s) not erased; cleared for this boot only",
+			failed);
+	} else {
+		LOG_WRN("clear bonds on boot: machine peer table cleared");
+	}
+}
+
 int app_settings_init(void)
 {
 	int ret;
@@ -115,6 +149,7 @@ int app_settings_init(void)
 	(void)memset(wifi, 0, sizeof(wifi));
 	device_id = 0U;
 	is_operator = false;
+	clear_bonds = false;
 	ring_offset = 0U;
 	derived_id = derive_device_id();
 
@@ -132,6 +167,10 @@ int app_settings_init(void)
 
 	if (ring_offset >= 16U) {
 		ring_offset = 0U;
+	}
+
+	if (clear_bonds) {
+		clear_peers_at_boot();
 	}
 
 	LOG_INF("settings loaded: device_id=%08x (%s) role=%s", app_settings_effective_device_id(),
@@ -295,5 +334,23 @@ int app_settings_set_operator(bool op)
 	}
 
 	is_operator = op;
+	return 0;
+}
+
+bool app_settings_clear_bonds_on_boot(void)
+{
+	return clear_bonds;
+}
+
+int app_settings_set_clear_bonds_on_boot(bool enable)
+{
+	int ret;
+
+	ret = settings_save_one(PSTOP_SETTINGS_ROOT "/clear_bonds", &enable, sizeof(enable));
+	if (ret != 0) {
+		return ret;
+	}
+
+	clear_bonds = enable;
 	return 0;
 }

@@ -88,4 +88,11 @@ int app_settings_wifi_set_all(const struct pstop_wifi_net nets[PSTOP_WIFI_MAX]);
 bool app_settings_is_operator(void);
 int app_settings_set_operator(bool op);
 
+/* Clear the machine peer table at boot (upstream #209), so a remote powered
+ * on in the field does not rebond to whatever machine it last served. Takes
+ * effect at the next boot. Defaults to off: peers reload at boot.
+ */
+bool app_settings_clear_bonds_on_boot(void);
+int app_settings_set_clear_bonds_on_boot(bool enable);
+
 #endif /* PROTECTIVE_STOP_APP_SETTINGS_H */

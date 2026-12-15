@@ -44,6 +44,12 @@ void pstop_api_pstop_peer(const char *url, char *buf, size_t cap, struct pstop_a
  */
 void pstop_api_pstop_peers(const char *url, char *buf, size_t cap, struct pstop_api_response *rsp);
 
+/* GET /api/pstop_clear_bonds_on_boot -- open; POST ...?enable=0|1 -- admin,
+ * applies at the next boot.
+ */
+void pstop_api_clear_bonds(bool post, const char *url, const char *auth, char *buf, size_t cap,
+			   struct pstop_api_response *rsp);
+
 /* GET /api/role, POST /api/role?role=stop_only|operator -- admin. */
 void pstop_api_role(bool post, const char *url, const char *auth, char *buf, size_t cap,
 		    struct pstop_api_response *rsp);
