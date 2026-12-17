@@ -1,4 +1,3 @@
-#include <zephyr/dt-bindings/display/panel.h>
 #include <zephyr/dt-bindings/led/led.h>
 
 / {
@@ -21,7 +20,7 @@
 			reg = <0>;
 			mipi-max-frequency = <20000000>;
 			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
-			pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+			pixel-format = "rgb565";
 			width = <240>;
 			height = <135>;
 			x-offset = <40>;
