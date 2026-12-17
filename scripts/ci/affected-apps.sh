@@ -23,6 +23,10 @@ while IFS= read -r path; do
 		module=${module%%/*}
 		grep -l "common/$module/" applications/*/CMakeLists.txt applications/*/Kconfig 2>/dev/null |
 			cut -d/ -f2 || true
+		# Its own suites run under `mise run test common`.
+		if [ -d "applications/common/$module/tests" ]; then
+			echo common
+		fi
 		;;
 	applications/*/*)
 		app=${path#applications/}
