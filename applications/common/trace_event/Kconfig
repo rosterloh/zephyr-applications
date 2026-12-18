@@ -1,0 +1,31 @@
+# Copyright (c) 2026 Richard Osterloh
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig APP_TRACE_EVENT
+	bool "Trace events for recoverable errors"
+	help
+	  APP_TRACE(reason) and APP_TRACE_VAL(reason, value) record a reason,
+	  the call-site PC, the caller's return address, the uptime and an
+	  optional integer into a small RAM ring, oldest dropped first. The
+	  device carries no strings: decode the addresses on the host with
+	  addr2line against the matching zephyr.elf. Safe from ISRs.
+
+if APP_TRACE_EVENT
+
+config APP_TRACE_EVENT_RING_SIZE
+	int "Trace events held"
+	default 32
+	range 1 1024
+	help
+	  Each event is 20 bytes on a 32-bit target. When the ring is full the
+	  oldest event is overwritten and counted as dropped.
+
+config APP_TRACE_EVENT_SHELL
+	bool "trace_event shell command"
+	default y
+	depends on SHELL
+	help
+	  `trace_event drain` prints and removes every event held, oldest
+	  first, then the number dropped since boot.
+
+endif # APP_TRACE_EVENT
