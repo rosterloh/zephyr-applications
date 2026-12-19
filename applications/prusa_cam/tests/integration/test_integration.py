@@ -8,6 +8,8 @@ shell and WiFi; see README.md in this directory.
 """
 
 import base64
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -21,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from twister_harness import DeviceAdapter, Shell
 
 SERVICE_PORT = 18080  # CONFIG_PRUSA_CAMERA_PORT in tests.yaml
@@ -40,6 +43,8 @@ class FakeService(ThreadingHTTPServer):
         super().__init__(("0.0.0.0", SERVICE_PORT), Handler)
         self.requests: list[tuple[str, str, dict[str, str], bytes]] = []
         self.status = 204
+        # PrusaLink's printer.state; None answers 404, an int answers that status.
+        self.printer_state: str | int | None = None
         self.lock = threading.Lock()
 
     def wait_for(self, method: str, path: str, timeout: float = 30) -> tuple[dict[str, str], bytes]:
@@ -52,9 +57,19 @@ class FakeService(ThreadingHTTPServer):
             time.sleep(0.2)
         pytest.fail(f"no {method} {path}; got {[(m, p) for m, p, _, _ in self.requests]}")
 
+    def wait_count(self, method: str, path: str, n: int, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        while self.count(method, path) < n:
+            assert time.monotonic() < deadline, f"{self.count(method, path)} of {n} {method} {path}"
+            time.sleep(0.2)
+
     def clear(self) -> None:
         with self.lock:
             self.requests.clear()
+
+    def count(self, method: str, path: str) -> int:
+        with self.lock:
+            return sum((m, p) == (method, path) for m, p, _, _ in self.requests)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -64,9 +79,42 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         with self.server.lock:
             self.server.requests.append((self.command, self.path, dict(self.headers), body))
+        if self.path == "/api/v1/status":  # the printer's PrusaLink, also on this port
+            self._prusalink()
+            return
         self.send_response(self.server.status)
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def _prusalink(self) -> None:
+        state = self.server.printer_state
+        # Shaped like a Buddy firmware (MK4/Core One) reply.
+        body = (
+            b""
+            if not isinstance(state, str)
+            else json.dumps(
+                {
+                    "storage": {"path": "/usb/", "name": "usb", "read_only": False},
+                    "printer": {
+                        "state": state,
+                        "temp_bed": 59.9,
+                        "target_bed": 60.0,
+                        "temp_nozzle": 214.8,
+                        "target_nozzle": 215.0,
+                        "axis_z": 0.2,
+                        "flow": 100,
+                        "speed": 100,
+                        "fan_hotend": 4567,
+                    },
+                    "job": {"id": 42, "progress": 12.5, "time_remaining": 3600, "time_printing": 300},
+                }
+            ).encode()
+        )
+        self.send_response(200 if isinstance(state, str) else state or 404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     do_GET = do_PUT = _record
 
@@ -244,6 +292,52 @@ def test_home_assistant(host: str) -> None:
         pass
 
 
+def ha_handshake(host: str, psk: bytes) -> bytes:
+    """Send the first Noise_NNpsk0 message to the ESPHome API and return the reply payload.
+
+    It starts 0x00 when the device holds psk, else 0x01 and the reason.
+    """
+
+    def sha256(data: bytes) -> bytes:
+        return hashlib.sha256(data).digest()
+
+    def hkdf(ck: bytes, ikm: bytes, n: int) -> list[bytes]:
+        temp, out = hmac.digest(ck, ikm, "sha256"), [b""]
+        for i in range(1, n + 1):
+            out.append(hmac.digest(temp, out[-1] + bytes([i]), "sha256"))
+        return out[1:]
+
+    h = ck = sha256(b"Noise_NNpsk0_25519_ChaChaPoly_SHA256")
+    h = sha256(h + b"NoiseAPIInit\x00\x00")
+    ck, temp_h, k = hkdf(ck, psk, 3)
+    h = sha256(h + temp_h)
+    # The device checks only this message's MAC before answering, so e needs no private half.
+    e = os.urandom(32)
+    h = sha256(h + e)
+    ck, k = hkdf(ck, e, 2)
+    tag = ChaCha20Poly1305(k).encrypt(bytes(12), b"", h)
+
+    with socket.create_connection((host.split(":")[0], 6053), timeout=10) as sock:
+        rx = sock.makefile("rb")
+
+        def exchange(payload: bytes) -> bytes:
+            sock.sendall(b"\x01" + len(payload).to_bytes(2, "big") + payload)
+            head = rx.read(3)
+            return rx.read(int.from_bytes(head[1:], "big"))
+
+        exchange(b"")  # ClientHello
+        return exchange(b"\x00" + e + tag)
+
+
+def test_rejected_post_keeps_ha_key(host: str) -> None:
+    key = bytes(range(32))  # stored by test_home_assistant
+    assert ha_handshake(host, key)[:1] == b"\x00"
+    other = base64.b64encode(bytes(32)).decode()
+    assert post_json(f"http://{host}/api/config", {"ha_key": other, "printer_key": "bad key"})[0] == 400
+    assert ha_handshake(host, key)[:1] == b"\x00"
+    assert ha_handshake(host, bytes(32)) == b"\x01Handshake MAC failure"
+
+
 def test_snapshot(host: str, native: bool) -> None:
     status, headers, body = get(f"http://{host}/snapshot.jpg")
     assert status == 200 and headers["Content-Type"].startswith("image/jpeg")
@@ -312,3 +406,63 @@ def test_rejected_token_stops_until_test_passes(service: FakeService, shell: She
         time.sleep(0.5)
     # camera-info is still stale, so it goes first, then the snapshot.
     service.wait_for("PUT", "/v1/snapshot", timeout=40)
+
+
+def test_uploads_only_while_printing(service: FakeService, host: str) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:  # this machine, as the board sees it
+        s.connect((host.split(":")[0], 9))
+        printer = s.getsockname()[0]
+    service.status = 204
+    service.printer_state = "IDLE"
+    # A bad key rejects the whole POST: nothing in it is saved.
+    name = json.loads(get(f"http://{host}/api/config")[2])["name"]
+    assert post_json(f"http://{host}/api/config", {"name": "renamed", "printer_key": "bad key"})[0] == 400
+    assert json.loads(get(f"http://{host}/api/config")[2])["name"] == name
+    status, cfg = post_json(f"http://{host}/api/config", {"printer_ip": printer, "printer_key": "abcDEF123"})
+    assert status == 200 and cfg["printer_ip"] == printer and cfg["printer_key_set"] is True
+    assert "printer_key" not in cfg
+
+    def idle_for(seconds: float) -> None:
+        service.clear()
+        time.sleep(seconds)
+        assert service.count("GET", "/api/v1/status") >= 1
+        assert service.count("PUT", "/v1/snapshot") == 0
+
+    # Saving forces one upload; then the printer is polled and, idle, gets none.
+    service.wait_for("PUT", "/v1/snapshot", timeout=30)
+    headers, _ = service.wait_for("GET", "/api/v1/status", timeout=30)
+    assert headers["X-Api-Key"] == "abcDEF123"
+    idle_for(15)
+    status, _, body = get(f"http://{host}/api/status")
+    assert status == 200 and json.loads(body)["printer"] == "IDLE"
+
+    service.printer_state = "PRINTING"
+    service.clear()
+    service.wait_for("PUT", "/v1/snapshot", timeout=30)
+
+    # Still printing: the second upload is past the one a print's end allows.
+    for state in ("PAUSED", "ATTENTION"):
+        service.printer_state = state
+        service.clear()
+        service.wait_count("PUT", "/v1/snapshot", 2, timeout=40)
+
+    # One more upload as the print ends, then none.
+    service.printer_state = "FINISHED"
+    service.clear()
+    service.wait_for("PUT", "/v1/snapshot", timeout=30)
+    idle_for(15)
+
+    # PrusaLink failing uploads as if no printer were set.
+    service.printer_state = None
+    service.clear()
+    service.wait_for("PUT", "/v1/snapshot", timeout=30)
+    assert json.loads(get(f"http://{host}/api/status")[2])["printer"] == "unreachable"
+
+    # A rejected key (wrong, or none set) uploads too, and says why.
+    service.printer_state = 401
+    service.clear()
+    service.wait_count("PUT", "/v1/snapshot", 2, timeout=40)
+    assert json.loads(get(f"http://{host}/api/status")[2])["printer"] == "key rejected"
+
+    status, cfg = post_json(f"http://{host}/api/config", {"printer_ip": ""})
+    assert status == 200 and cfg["printer_ip"] == ""

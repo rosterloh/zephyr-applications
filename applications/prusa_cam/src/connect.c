@@ -23,6 +23,7 @@
 #include "cfg.h"
 #include "connect.h"
 #include "prusa_camera.h"
+#include "prusalink.h"
 
 LOG_MODULE_REGISTER(connect, LOG_LEVEL_INF);
 
@@ -30,7 +31,8 @@ LOG_MODULE_REGISTER(connect, LOG_LEVEL_INF);
 
 enum {
 	INFO_STALE,
-	TEST_REQUESTED
+	TEST_REQUESTED,
+	SNAPSHOT_REQUESTED, /* uploads even while the printer is idle */
 };
 
 static K_SEM_DEFINE(kick, 0, 1);
@@ -105,6 +107,51 @@ static int send_info(const struct prusa_camera_auth *auth, const struct cfg *c)
 	return prusa_camera_put_info(auth, &info);
 }
 
+/*
+ * With a printer set, snapshots go up only while it prints, plus one when a
+ * print ends so Connect shows the result. A printer that does not answer or
+ * rejects the key uploads as if none were set.
+ */
+static bool printer_allows_upload(void)
+{
+	static bool was_printing;
+	struct cfg_printer p;
+	char state[PRUSALINK_STATE_MAX] = "";
+	bool printing;
+	bool allow;
+	int ret;
+
+	cfg_printer_get(&p);
+	if (p.ip == 0) {
+		ret = -ENOENT;
+	} else {
+		ret = prusalink_state(&p, state);
+		if (ret != 0) {
+			LOG_WRN("PrusaLink -> %d", ret);
+		}
+	}
+	memset(&p, 0, sizeof(p));
+
+	k_mutex_lock(&status_lock, K_FOREVER);
+	strcpy(status.printer, ret == 0                   ? state
+			       : ret == -ENOENT           ? ""
+			       : ret == 401 || ret == 403 ? "key rejected"
+							  : "unreachable");
+	k_mutex_unlock(&status_lock);
+
+	if (ret != 0) {
+		was_printing = false;
+		return true;
+	}
+	printing = prusalink_printing(state);
+	if (printing != was_printing) {
+		LOG_INF("Printer %s: uploads %s", state, printing ? "on" : "off after this one");
+	}
+	allow = printing || was_printing;
+	was_printing = printing;
+	return allow;
+}
+
 static int send_snapshot(const struct prusa_camera_auth *auth)
 {
 	const uint8_t *jpeg;
@@ -154,6 +201,9 @@ static enum prusa_camera_next step(const struct prusa_camera_auth *auth, const s
 	} else if (atomic_test_bit(&flags, INFO_STALE)) {
 		kind = INFO;
 		ret = send_info(auth, c);
+	} else if (!atomic_test_and_clear_bit(&flags, SNAPSHOT_REQUESTED) &&
+		   !printer_allows_upload()) {
+		return PRUSA_CAMERA_NEXT_WAIT;
 	} else {
 		kind = SNAPSHOT;
 		ret = send_snapshot(auth);
@@ -174,12 +224,15 @@ static enum prusa_camera_next step(const struct prusa_camera_auth *auth, const s
 	return next;
 }
 
-static void connect_thread(void *p1, void *p2, void *p3)
+void connect_run(void)
 {
 	struct cfg c;
 	struct prusa_camera_auth auth = {.token = c.token, .fingerprint = cfg_fingerprint()};
 	uint32_t fails = 0;
 	bool stopped = false;
+
+	/* main's priority would let a TLS handshake starve the web server and stream */
+	k_thread_priority_set(k_current_get(), K_LOWEST_APPLICATION_THREAD_PRIO);
 
 	while (true) {
 		uint32_t wait;
@@ -210,9 +263,6 @@ static void connect_thread(void *p1, void *p2, void *p3)
 	}
 }
 
-K_THREAD_DEFINE(connect_tid, CONFIG_PRUSA_CAM_CONNECT_STACK_SIZE, connect_thread, NULL, NULL, NULL,
-		K_LOWEST_APPLICATION_THREAD_PRIO, 0, SYS_FOREVER_MS);
-
 int connect_init(void)
 {
 	int ret = prusa_camera_init("prusa_cam/" APP_VERSION_STRING);
@@ -222,13 +272,13 @@ int connect_init(void)
 	}
 	net_mgmt_init_event_callback(&addr_cb, addr_event, NET_EVENT_IPV4_ADDR_ADD);
 	net_mgmt_add_event_callback(&addr_cb);
-	k_thread_start(connect_tid);
 	return 0;
 }
 
 void connect_kick(void)
 {
 	atomic_set_bit(&flags, INFO_STALE);
+	atomic_set_bit(&flags, SNAPSHOT_REQUESTED);
 	k_sem_give(&kick);
 }
 

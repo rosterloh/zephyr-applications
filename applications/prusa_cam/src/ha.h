@@ -6,6 +6,11 @@
 #ifndef PRUSA_CAM_HA_H_
 #define PRUSA_CAM_HA_H_
 
+#include <stdbool.h>
+
+/* True if b64 is a well-formed key for ha_set_key(); saves nothing. */
+bool ha_key_ok(const char *b64);
+
 /* Set the Home Assistant API encryption key from its base64 form (32 bytes) and
  * save it. -EINVAL for a malformed key, else esphome_api_set_psk()'s result.
  */
