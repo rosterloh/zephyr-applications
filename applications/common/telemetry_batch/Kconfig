@@ -1,0 +1,48 @@
+# Copyright (c) 2026 Richard Osterloh
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig APP_TELEMETRY_BATCH
+	bool "Bounded batch buffer for telemetry readings"
+	help
+	  Holds already-encoded readings in RAM while the uplink is down, so
+	  they can be sent later in order with their original timestamps.
+	  When full, the oldest reading is dropped and counted. Pure logic: the
+	  application passes timestamps in and owns the transport.
+
+if APP_TELEMETRY_BATCH
+
+config APP_TELEMETRY_BATCH_ARENA_SIZE
+	int "Bytes of encoded readings held"
+	default 2048
+	range 16 65536
+	help
+	  Size of the flat byte arena holding the encoded readings. Part of
+	  struct telemetry_batch, so it shows up in the map file.
+
+config APP_TELEMETRY_BATCH_MAX_READINGS
+	int "Readings held"
+	default 64
+	range 1 4096
+	help
+	  Number of descriptors (timestamp, offset, length). A reading is
+	  dropped when either this or the arena runs out.
+
+config APP_TELEMETRY_BATCH_FLUSH_INTERVAL_MS
+	int "Flush when the oldest reading is this old, in milliseconds"
+	default 10000
+	range 1 86400000
+	help
+	  telemetry_batch_flush_due() also returns true once the arena or the
+	  descriptors pass 3/4 full, so a small buffer sends before it drops.
+
+config APP_TELEMETRY_BATCH_MAX_BATCH_BYTES
+	int "Largest batch the receiver accepts, in bytes"
+	default 2048
+	help
+	  A batch is every reading held, so the arena must fit in it; the
+	  build fails if it does not. If the application frames each reading
+	  (adding its timestamp, a length prefix), set this to the receiver's
+	  limit minus that framing for APP_TELEMETRY_BATCH_MAX_READINGS
+	  readings.
+
+endif # APP_TELEMETRY_BATCH

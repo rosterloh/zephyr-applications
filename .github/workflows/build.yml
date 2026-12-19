@@ -139,12 +139,12 @@ jobs:
             APPS=$(git diff --name-only HEAD^1 HEAD | scripts/ci/affected-apps.sh)
           fi
           # Every app affected (e.g. mise.toml) is a full run, so --min-suites guards it.
-          [ "$APPS" = "$ALL" ] && echo "full=true" >> "$GITHUB_OUTPUT" || echo "full=false" >> "$GITHUB_OUTPUT"
+          [ "$(echo "$APPS" | grep -vx common)" = "$ALL" ] && echo "full=true" >> "$GITHUB_OUTPUT" || echo "full=false" >> "$GITHUB_OUTPUT"
           echo "Affected apps:" $APPS
           APPS_JSON=$(printf '%s\n' $APPS | jq -R . | jq -sc 'map(select(. != ""))')
           echo "matrix=$(jq -c --argjson apps "$APPS_JSON" 'map(select(.app as $a | $apps | index($a)))' <<<"$MATRIX")" >> "$GITHUB_OUTPUT"
-          # shortcut: an app counts as tested only if it has tests/*/testcase.yaml; widen if one gets runnable scenarios elsewhere.
-          TESTS=$(for app in $APPS; do ls applications/"$app"/tests/*/testcase.yaml >/dev/null 2>&1 && echo "$app"; done | xargs)
+          # shortcut: an app counts as tested only if it has a tests/*/testcase.yaml (common: per module); widen if one gets runnable scenarios elsewhere.
+          TESTS=$(for app in $APPS; do find applications/"$app" -path '*/tests/*/testcase.yaml' | grep -q . && echo "$app"; done | xargs)
           echo "tests=$TESTS" >> "$GITHUB_OUTPUT"
           # One day for the whole run, so jobs either side of midnight share a cache key.
           echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
@@ -455,7 +455,7 @@ jobs:
         env:
           FULL: ${{ needs.changes.outputs.full }}
           RESULT: ${{ needs.test.result }}
-          MIN_SUITES: 29
+          MIN_SUITES: 30
         run: |
           echo "Suites by status:"
           jq -rs '[.[].testsuites[]] | group_by(.status)[] | "  \(.[0].status): \(length)"' twister-*/twister.json
