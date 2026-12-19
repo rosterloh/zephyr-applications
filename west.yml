@@ -49,7 +49,8 @@ manifest:
     - name: rosterloh-drivers
       repo-path: zephyr-drivers
       remote: rosterloh
-      revision: main
+      # TEMPORARY: head of zephyr-drivers#133. Back to main once it merges.
+      revision: bdce7726561619423098b20d402ba684f98d4c8a
       path: deps/modules/lib/rosterloh-drivers
 
     # Pin to a release tag, not main: zenoh-pico must match the zenoh version
