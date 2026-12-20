@@ -33,6 +33,8 @@ static K_FIFO_DEFINE(fifo_in);
 static K_FIFO_DEFINE(fifo_out);
 static struct k_poll_signal *sig_out;
 static struct video_buffer *leaked;
+/* Frames after the first, still to land. */
+static int late_frames;
 
 static const struct video_format_cap fmts[] = {
 	{
@@ -66,25 +68,45 @@ static int fake_get_caps(const struct device *dev, struct video_caps *caps)
 	return 0;
 }
 
-static int fake_set_stream(const struct device *dev, bool enable, enum video_buf_type type)
+static void land_frames(int n)
 {
-	ARG_UNUSED(dev);
-	ARG_UNUSED(type);
-
-	if (!enable) {
-		return 0;
-	}
-	if (plan.no_start) {
-		return -EIO;
-	}
-	for (int i = 0; i < plan.frames; i++) {
+	for (int i = 0; i < n; i++) {
 		struct video_buffer *vbuf = k_fifo_get(&fifo_in, K_NO_WAIT);
 
 		zassert_not_null(vbuf, "more frames than buffers");
 		vbuf->timestamp = k_uptime_get_32() + 1;
 		k_fifo_put(&fifo_out, vbuf);
 		raise_sig(VIDEO_BUF_DONE);
+		/* As the CSI driver's ISR does when it has no buffer to arm next. */
+		if (k_fifo_is_empty(&fifo_in)) {
+			raise_sig(VIDEO_BUF_ERROR);
+		}
 	}
+}
+
+/* A frame takes a while, so frames after the first land after the app has
+ * dequeued that one: here, at its next call into the driver.
+ */
+static void land_late_frames(void)
+{
+	land_frames(late_frames);
+	late_frames = 0;
+}
+
+static int fake_set_stream(const struct device *dev, bool enable, enum video_buf_type type)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(type);
+
+	land_late_frames();
+	if (!enable) {
+		return 0;
+	}
+	if (plan.no_start) {
+		return -EIO;
+	}
+	land_frames(MIN(plan.frames, 1));
+	late_frames = plan.frames - MIN(plan.frames, 1);
 	if (plan.error) {
 		raise_sig(VIDEO_BUF_ERROR);
 	}
@@ -126,6 +148,7 @@ static int fake_flush(const struct device *dev, bool cancel)
 static int fake_set_signal(const struct device *dev, struct k_poll_signal *sig)
 {
 	ARG_UNUSED(dev);
+	land_late_frames();
 	sig_out = sig;
 	return 0;
 }
@@ -199,7 +222,17 @@ ZTEST(capture_stats, test_second_frame_is_dropped)
 
 	zassert_counter("captured", 1);
 	zassert_counter("dropped", 1);
+	/* Both buffers filled, so the driver ran out. */
+	zassert_counter("driver_errors", 1);
 	zassert_counter("bufs_in_use", 1);
+
+	/* Not counted again by a capture that fails before streaming: hold the
+	 * second buffer (before() releases it).
+	 */
+	leaked = video_buffer_aligned_alloc(256, CONFIG_VIDEO_BUFFER_POOL_ALIGN, K_NO_WAIT);
+	zassert_not_null(leaked);
+	zassert_equal(cam_mgmt_capture(CAM), -ENOMEM);
+	zassert_counter("driver_errors", 1);
 }
 
 ZTEST(capture_stats, test_stalled_receiver)
@@ -241,6 +274,7 @@ ZTEST(capture_stats, test_stream_does_not_start)
 
 	zassert_counter("failed", 1);
 	zassert_counter("timeouts", 0);
+	zassert_counter("driver_errors", 0);
 	zassert_counter("bufs_in_use", 0);
 }
 
@@ -256,6 +290,7 @@ ZTEST(capture_stats, test_leaked_buffer_stays_in_use)
 	zassert_counter("captured", 1);
 	zassert_counter("failed", 1);
 	zassert_counter("timeouts", 0);
+	zassert_counter("driver_errors", 0);
 	zassert_counter("bufs_in_use", 1);
 }
 

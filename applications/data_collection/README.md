@@ -114,7 +114,7 @@ Captures from the `video` shell are not counted.
 | `captured` | Frames captured and retained for `READ`. |
 | `failed` | Captures that returned an error, for any reason. |
 | `timeouts` | The part of `failed` where the stream started and no frame arrived within 2 s: a stalled receiver. |
-| `driver_errors` | Captures where the video driver's last event before the app stopped the stream was `VIDEO_BUF_ERROR`: a DMA error, or the driver running out of buffers. |
+| `driver_errors` | Captures where the video driver's last event, read just before the app stops the stream, was `VIDEO_BUF_ERROR`: a DMA error, or the driver running out of buffers, which comes with a `dropped` frame. |
 | `dropped` | Frames that also landed in a buffer before the stream stopped, and were discarded. |
 | `bufs_in_use` | Buffers allocated and not yet released. Not a running total: 1 after a good capture (the retained frame), 0 after a failed one. Anything higher is a leak. |
 

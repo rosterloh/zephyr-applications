@@ -125,7 +125,8 @@ static void release_buffer(struct video_buffer *vbuf)
 	}
 }
 
-/* Call before video_stream_stop(), whose aborts overwrite the result. */
+/* Call with the signal unregistered, so video_stream_stop()'s aborts cannot
+ * overwrite the result. */
 static void count_driver_error(void)
 {
 	unsigned int signaled;
@@ -218,6 +219,9 @@ int cam_mgmt_capture(const struct device *cam)
 		fmt.pitch * fmt.height);
 	frame_fmt = fmt;
 
+	/* Before any jump to drain, which reads it. */
+	k_poll_signal_reset(&buf_signal);
+
 	for (int i = 0; i < CAPTURE_NBUFS; i++) {
 		/* Round the allocation up to a whole D-cache line. The CSI driver
 		 * invalidates the buffer around each DMA, and an invalidate that ends
@@ -246,7 +250,6 @@ int cam_mgmt_capture(const struct device *cam)
 		}
 	}
 
-	k_poll_signal_reset(&buf_signal);
 	(void)video_set_signal(cam, &buf_signal);
 
 	ret = video_stream_start(cam, VIDEO_BUF_TYPE_OUTPUT);
@@ -256,7 +259,6 @@ int cam_mgmt_capture(const struct device *cam)
 	}
 
 	ret = video_dequeue(cam, &vbuf, K_SECONDS(2));
-	count_driver_error();
 	if (ret < 0) {
 		if (ret == -EAGAIN) {
 			STATS_INC(capture_stats, timeouts);
@@ -273,6 +275,11 @@ int cam_mgmt_capture(const struct device *cam)
 		vbuf->buffer[3]);
 
 drain:
+	/* As late as possible: the CSI driver reports running out of buffers
+	 * about a frame after the first one lands. */
+	(void)video_set_signal(cam, NULL);
+	count_driver_error();
+
 	/* video_stream_stop() cancels whatever is still queued into the done queue
 	 * (and does so even if the stream never started), so draining it here
 	 * covers both the success path and every failure above. Skip the retained
