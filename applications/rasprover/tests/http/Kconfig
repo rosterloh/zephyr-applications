@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The app's own Kconfig, so APP_HTTP and its server defaults are the shipped ones.
+rsource "../../Kconfig"

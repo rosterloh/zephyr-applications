@@ -291,6 +291,18 @@ About 10 KB of libc heap is left over. The status page (`CONFIG_APP_HTTP`,
 off by default) would take 7 KB of it, mostly its 3 KB thread stack and two
 client contexts, which is why it is off.
 
+**The status page does not fit at the moment.** The default image has grown
+by about 4.3 KB of DRAM since the page was added (`dram0_0_seg` 191200 B,
+97.3%), and with `CONFIG_APP_HTTP=y` the link overflows `dram0_0_seg` by
+928 B, after the stream and URL trims in the app Kconfig. Ways to make it fit,
+measured on `ros_driver/esp32/procpu`:
+
+| Change on top of the trims | Overflow left | Cost |
+|---|---|---|
+| none | 928 B | |
+| `HTTP_SERVER_STACK_SIZE` 3072 → 2048 | fits, 96 B spare (`dram0_0_seg` 99.95%) | stack headroom never measured on hardware; an overflow corrupts a neighbouring stack silently |
+| `HTTP_SERVER_MAX_CLIENTS` 2 → 1 | 160 B | a browser tab polling `/` holds the only slot; 160 B still has to come from elsewhere |
+
 ## Status page
 
 Off by default: ROS clients get the same data over Pico-ROS, and it costs 7 KB
@@ -315,6 +327,9 @@ curl http://<board>/status.json
 request and are `null` if a read fails. It is plain HTTP with no
 authentication, so keep it to a trusted network. The server thread runs at
 the lowest preemptible priority and can only read.
+
+`tests/http` runs `app_http.c` on native_sim with the app's Kconfig and
+fetches both pages over loopback. CI does not build the page for the board.
 
 ## What it does
 

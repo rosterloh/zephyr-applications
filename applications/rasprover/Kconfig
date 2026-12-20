@@ -192,6 +192,15 @@ configdefault HTTP_SERVER_MAX_CLIENTS
 configdefault HTTP_SERVER_STACK_SIZE
 	default 3072
 
+# Each client context holds a table of HTTP/2 streams and a URL buffer, sized
+# by these whether or not HTTP/2 is built. HTTP/1.1 uses one stream, and the
+# routes are under 16 characters. Together they save 960 B.
+configdefault HTTP_SERVER_MAX_STREAMS
+	default 1
+
+configdefault HTTP_SERVER_MAX_URL_LENGTH
+	default 64
+
 endif # APP_HTTP
 
 rsource "../common/picoros/Kconfig"
