@@ -4,12 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Runtime counters on Zephyr's stats subsystem, read with MCUmgr's stat group.
- * Declare a group with Zephyr's macros, then define it:
+ * Declare a group with Zephyr's macros, ending it with APP_STATS_SECT_END
+ * rather than STATS_SECT_END, then define it:
  *
  *   STATS_SECT_START(link_stats)
  *   STATS_SECT_ENTRY(sent)
  *   STATS_SECT_ENTRY(retries)
- *   STATS_SECT_END;
+ *   APP_STATS_SECT_END;
  *
  *   STATS_NAME_START(link_stats)
  *   STATS_NAME(link_stats, sent)
@@ -39,6 +40,13 @@
 #include <zephyr/toolchain.h>
 
 #ifdef CONFIG_APP_STATS
+
+/* Marks where the counters end, which sizeof() cannot: on a 64-bit target the
+ * struct's tail padding is the size of one counter.
+ */
+#define APP_STATS_SECT_END                                                                         \
+	uint32_t app_stats_end[];                                                                  \
+	STATS_SECT_END
 
 #ifdef CONFIG_MCUMGR_GRP_STAT
 
@@ -78,10 +86,11 @@
  */
 #define APP_STATS_DEFINE(group, group_name)                                                        \
 	static STATS_SECT_DECL(group) group;                                                       \
-	BUILD_ASSERT(ROUND_UP(sizeof(struct stats_hdr) +                                           \
-				      ARRAY_SIZE(STATS_NAME_MAP_NAME(group)) * STATS_SIZE_32,      \
-			      __alignof__(group)) == sizeof(group),                                \
-		     "every counter needs a STATS_NAME() and must be 32-bit");                     \
+	BUILD_ASSERT(offsetof(STATS_SECT_DECL(group), app_stats_end) ==                            \
+			     sizeof(struct stats_hdr) +                                            \
+				     ARRAY_SIZE(STATS_NAME_MAP_NAME(group)) * STATS_SIZE_32,       \
+		     "every counter needs a STATS_NAME() and must be 32-bit, and the group "       \
+		     "must end with APP_STATS_SECT_END");                                          \
 	APP_STATS_CHECK_RSP(group, group_name);                                                    \
 	static int app_stats_init_##group(void)                                                    \
 	{                                                                                          \
@@ -95,6 +104,8 @@ int app_stats_register(struct stats_hdr *hdr, const struct stats_name_map *map, 
 		       const char *name);
 
 #else /* Not built: the group is never registered. */
+
+#define APP_STATS_SECT_END STATS_SECT_END
 
 #define APP_STATS_DEFINE(group, group_name) static STATS_SECT_DECL(group) group __maybe_unused
 

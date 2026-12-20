@@ -30,7 +30,7 @@ STATS_SECT_START(link_stats)
 STATS_SECT_ENTRY(sent)
 STATS_SECT_ENTRY(retries)
 STATS_SECT_ENTRY(in_use)
-STATS_SECT_END;
+APP_STATS_SECT_END;
 
 STATS_NAME_START(link_stats)
 STATS_NAME(link_stats, sent)
@@ -56,7 +56,7 @@ STATS_SECT_ENTRY(counter_with_a_32_character_nam4)
 STATS_SECT_ENTRY(counter_with_a_32_character_nam5)
 STATS_SECT_ENTRY(counter_with_a_32_character_nam6)
 STATS_SECT_ENTRY(counter_with_a_32_character_nam7)
-STATS_SECT_END;
+APP_STATS_SECT_END;
 
 STATS_NAME_START(full_stats)
 STATS_NAME(full_stats, counter_with_a_32_character_nam0)
@@ -190,6 +190,9 @@ ZTEST(stats, test_show_returns_named_live_values)
 	STATS_SET(link_stats, in_use, 3);
 	STATS_INCN(link_stats, in_use, -1);
 
+	/* What APP_STATS_DEFINE() registered, whatever the struct's padding. */
+	zassert_equal(link_stats.s_hdr.s_cnt, 3);
+	zassert_equal(link_stats.s_hdr.s_size, STATS_SIZE_32);
 	zassert_equal(stat_show("link", NULL), 3, "padding reported as a counter");
 	zassert_str_equal(fields[0].name, "sent");
 	zassert_equal(fields[0].value, 42);

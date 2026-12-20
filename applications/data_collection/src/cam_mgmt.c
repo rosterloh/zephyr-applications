@@ -101,7 +101,7 @@ STATS_SECT_ENTRY(timeouts)
 STATS_SECT_ENTRY(driver_errors)
 STATS_SECT_ENTRY(dropped)
 STATS_SECT_ENTRY(bufs_in_use)
-STATS_SECT_END;
+APP_STATS_SECT_END;
 
 STATS_NAME_START(capture_stats)
 STATS_NAME(capture_stats, captured)
