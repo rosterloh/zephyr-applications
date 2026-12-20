@@ -18,7 +18,8 @@ on-chip RMII EMAC, PSRAM, and a Raspberry Pi 15-pin CSI connector wired to the
 - **Ethernet** — on-chip RMII EMAC (`CONFIG_ETH_ESP32`) with DHCPv4 addressing.
   The assigned IPv4 address is logged once the lease is acquired.
 - **SMP over UDP** — MCUmgr OS group (remote reboot, echo, taskstat) reachable
-  with `mcumgr --conntype udp`, plus a custom camera group (below).
+  with `mcumgr --conntype udp`, plus a custom camera group and runtime counters
+  (below).
 - **Camera** — a MIPI CSI-2 module selected at build time by shield. Defaults to
   the IMX219 (Raspberry Pi Camera v2) via Zephyr's in-tree
   `raspberry_pi_camera_module_2`; pass `--shield arducam_tof_camera` for the
@@ -92,6 +93,36 @@ both. Requests and responses are CBOR maps, as in every MCUmgr group.
 Only one frame is buffered: it stays checked out of the video buffer pool (PSRAM,
 ~2.5 MB per RAW10 frame) so `READ` serves it without a copy, and is released at
 the top of the next `CAPTURE`.
+
+## Runtime counters
+
+The capture path counts what happens to its frames and buffers, so a board in
+the field can be questioned without a rebuild. Zephyr's MCUmgr stat group serves
+the counters on the same UDP port (`CONFIG_APP_STATS`, shared code in
+`applications/common/stats/`):
+
+```bash
+mcumgr --conntype udp --connstring <board-ip>:1337 stat list      # groups
+mcumgr --conntype udp --connstring <board-ip>:1337 stat capture   # one group
+```
+
+`capture` counts since boot, over the boot capture and every SMP `CAPTURE`.
+Captures from the `video` shell are not counted.
+
+| Counter | Meaning |
+|---|---|
+| `captured` | Frames captured and retained for `READ`. |
+| `failed` | Captures that returned an error, for any reason. |
+| `timeouts` | The part of `failed` where the stream started and no frame arrived within 2 s: a stalled receiver. |
+| `driver_errors` | Captures where the video driver's last event before the app stopped the stream was `VIDEO_BUF_ERROR`: a DMA error, or the driver running out of buffers. |
+| `dropped` | Frames that also landed in a buffer before the stream stopped, and were discarded. |
+| `bufs_in_use` | Buffers allocated and not yet released. Not a running total: 1 after a good capture (the retained frame), 0 after a failed one. Anything higher is a leak. |
+
+Frames the CSI driver overwrites in its ISR are not in `dropped`, because the
+driver does not report them to the application.
+
+Reading `stat capture` while a capture runs is safe but can catch it half way,
+with `bufs_in_use` at 2.
 
 ## Watchdog and coredump
 

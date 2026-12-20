@@ -23,6 +23,7 @@
 #include <zcbor_decode.h>
 #include <mgmt/mcumgr/util/zcbor_bulk.h>
 
+#include "app_stats.h"
 #include "app_watchdog.h"
 #include "cam_mgmt.h"
 
@@ -91,6 +92,51 @@ static struct video_buffer *frame_vbuf;
 static uint32_t frame_seq;
 K_MUTEX_DEFINE(frame_lock);
 
+/* `stat capture` over MCUmgr; what each counter means is in README.md. All are
+ * updated by the capturing thread under frame_lock, never by the ISR. */
+STATS_SECT_START(capture_stats)
+STATS_SECT_ENTRY(captured)
+STATS_SECT_ENTRY(failed)
+STATS_SECT_ENTRY(timeouts)
+STATS_SECT_ENTRY(driver_errors)
+STATS_SECT_ENTRY(dropped)
+STATS_SECT_ENTRY(bufs_in_use)
+STATS_SECT_END;
+
+STATS_NAME_START(capture_stats)
+STATS_NAME(capture_stats, captured)
+STATS_NAME(capture_stats, failed)
+STATS_NAME(capture_stats, timeouts)
+STATS_NAME(capture_stats, driver_errors)
+STATS_NAME(capture_stats, dropped)
+STATS_NAME(capture_stats, bufs_in_use)
+STATS_NAME_END(capture_stats);
+
+APP_STATS_DEFINE(capture_stats, "capture");
+
+/* Raised by the driver's ISR for every finished, aborted or failed buffer; only
+ * the last result is kept. */
+static struct k_poll_signal buf_signal = K_POLL_SIGNAL_INITIALIZER(buf_signal);
+
+static void release_buffer(struct video_buffer *vbuf)
+{
+	if (video_buffer_release(vbuf) == 0) {
+		STATS_INCN(capture_stats, bufs_in_use, -1);
+	}
+}
+
+/* Call before video_stream_stop(), whose aborts overwrite the result. */
+static void count_driver_error(void)
+{
+	unsigned int signaled;
+	int result;
+
+	k_poll_signal_check(&buf_signal, &signaled, &result);
+	if (signaled != 0 && result == VIDEO_BUF_ERROR) {
+		STATS_INC(capture_stats, driver_errors);
+	}
+}
+
 /* Choose the advertised format with the highest bit depth that fits the
  * ceiling. Depth first because this is a data-collection app: a sensor offering
  * both RAW8 and RAW10 should give us RAW10. Sizes are clamped rather than
@@ -149,7 +195,7 @@ int cam_mgmt_capture(const struct device *cam)
 	k_mutex_lock(&frame_lock, K_FOREVER);
 
 	if (frame_vbuf != NULL) {
-		video_buffer_release(frame_vbuf);
+		release_buffer(frame_vbuf);
 		frame_vbuf = NULL;
 	}
 
@@ -188,14 +234,20 @@ int cam_mgmt_capture(const struct device *cam)
 			ret = -ENOMEM;
 			goto drain;
 		}
+		STATS_INC(capture_stats, bufs_in_use);
 		vbuf->type = VIDEO_BUF_TYPE_OUTPUT;
+		/* Set by the driver when a frame lands in the buffer. */
+		vbuf->timestamp = 0;
 		ret = video_enqueue(cam, vbuf);
 		if (ret < 0) {
 			LOG_ERR("Failed to enqueue buffer %d (%d)", i, ret);
-			video_buffer_release(vbuf);
+			release_buffer(vbuf);
 			goto drain;
 		}
 	}
+
+	k_poll_signal_reset(&buf_signal);
+	(void)video_set_signal(cam, &buf_signal);
 
 	ret = video_stream_start(cam, VIDEO_BUF_TYPE_OUTPUT);
 	if (ret < 0) {
@@ -204,13 +256,18 @@ int cam_mgmt_capture(const struct device *cam)
 	}
 
 	ret = video_dequeue(cam, &vbuf, K_SECONDS(2));
+	count_driver_error();
 	if (ret < 0) {
+		if (ret == -EAGAIN) {
+			STATS_INC(capture_stats, timeouts);
+		}
 		LOG_ERR("Failed to dequeue frame (%d)", ret);
 		goto drain;
 	}
 
 	frame_vbuf = vbuf;
 	frame_seq++;
+	STATS_INC(capture_stats, captured);
 	LOG_INF("Frame %u captured: %u bytes, first pixels %02x %02x %02x %02x", frame_seq,
 		vbuf->bytesused, vbuf->buffer[0], vbuf->buffer[1], vbuf->buffer[2],
 		vbuf->buffer[3]);
@@ -225,10 +282,16 @@ drain:
 	video_stream_stop(cam, VIDEO_BUF_TYPE_OUTPUT);
 	while (video_dequeue(cam, &drained, K_NO_WAIT) == 0) {
 		if (drained != frame_vbuf) {
-			video_buffer_release(drained);
+			if (drained->timestamp != 0) {
+				STATS_INC(capture_stats, dropped);
+			}
+			release_buffer(drained);
 		}
 	}
 out:
+	if (ret < 0) {
+		STATS_INC(capture_stats, failed);
+	}
 	k_mutex_unlock(&frame_lock);
 	app_watchdog_unregister(wdt_channel);
 	return ret;
