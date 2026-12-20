@@ -118,8 +118,8 @@ Captures from the `video` shell are not counted.
 | `dropped` | Frames that also landed in a buffer before the stream stopped, and were discarded. |
 | `bufs_in_use` | Buffers allocated and not yet released. Not a running total: 1 after a good capture (the retained frame), 0 after a failed one. Anything higher is a leak. |
 
-Frames the CSI driver overwrites in its ISR are not in `dropped`, because the
-driver does not report them to the application.
+`dropped` only sees frames the driver hands back. A driver that reuses a buffer
+and overwrites the frame in its ISR has to report that count itself.
 
 Reading `stat capture` while a capture runs is safe but can catch it half way,
 with `bufs_in_use` at 2.
