@@ -292,16 +292,19 @@ off by default) would take 7 KB of it, mostly its 3 KB thread stack and two
 client contexts, which is why it is off.
 
 **The status page does not fit at the moment.** The default image has grown
-by about 4.3 KB of DRAM since the page was added (`dram0_0_seg` 191200 B,
+by about 4.3 KB of DRAM since the page was added (`dram0_0_seg` 191232 B,
 97.3%), and with `CONFIG_APP_HTTP=y` the link overflows `dram0_0_seg` by
-928 B, after the stream and URL trims in the app Kconfig. Ways to make it fit,
-measured on `ros_driver/esp32/procpu`:
+960 B, after the stream and URL trims in the app Kconfig. Ways to make it fit,
+measured with sysbuild on `ros_driver/esp32/procpu` against Zephyr
+`0517b3e2c55` (2026-12-23); the margins move by tens of bytes as Zephyr
+`main` moves. The twister scenario `app.rasprover.http` builds without
+sysbuild and still links, so it does not catch this.
 
 | Change on top of the trims | Overflow left | Cost |
 |---|---|---|
-| none | 928 B | |
-| `HTTP_SERVER_STACK_SIZE` 3072 → 2048 | fits, 96 B spare (`dram0_0_seg` 99.95%) | stack headroom never measured on hardware; an overflow corrupts a neighbouring stack silently |
-| `HTTP_SERVER_MAX_CLIENTS` 2 → 1 | 160 B | a browser tab polling `/` holds the only slot; 160 B still has to come from elsewhere |
+| none | 960 B | |
+| `HTTP_SERVER_STACK_SIZE` 3072 → 2048 | fits, 64 B spare (`dram0_0_seg` 99.97%) | stack headroom never measured on hardware; an overflow corrupts a neighbouring stack silently |
+| `HTTP_SERVER_MAX_CLIENTS` 2 → 1 | 192 B | a browser tab polling `/` holds the only slot; 192 B still has to come from elsewhere |
 
 ## Status page
 
