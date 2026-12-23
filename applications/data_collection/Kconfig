@@ -4,6 +4,7 @@ config APP_CAM_MGMT
 	bool "Camera SMP management group"
 	depends on MCUMGR && VIDEO
 	default y
+	select POLL
 	help
 	  Register a custom MCUmgr group (id 0x1000) on the transports MCUmgr
 	  already serves, letting an SMP client query the camera, capture a
@@ -13,5 +14,6 @@ config APP_CAM_MGMT
 rsource "../common/build_id/Kconfig"
 rsource "../common/watchdog/Kconfig"
 rsource "../common/img_confirm/Kconfig"
+rsource "../common/stats/Kconfig"
 
 source "Kconfig.zephyr"

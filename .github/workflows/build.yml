@@ -455,7 +455,7 @@ jobs:
         env:
           FULL: ${{ needs.changes.outputs.full }}
           RESULT: ${{ needs.test.result }}
-          MIN_SUITES: 32
+          MIN_SUITES: 39
         run: |
           echo "Suites by status:"
           jq -rs '[.[].testsuites[]] | group_by(.status)[] | "  \(.[0].status): \(length)"' twister-*/twister.json

@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Richard Osterloh
+# SPDX-License-Identifier: Apache-2.0
+
+config APP_STATS
+	bool "Runtime counters, read over MCUmgr"
+	select STATS
+	select STATS_NAMES
+	select MCUMGR_GRP_STAT if MCUMGR
+	help
+	  Groups of named 32-bit counters (Zephyr's stats subsystem) declared
+	  with APP_STATS_DEFINE() and read over whatever transport MCUmgr
+	  already serves: `mcumgr ... stat list`, `mcumgr ... stat <group>`.
+	  When off, the counters compile to nothing. See
+	  applications/common/stats/app_stats.h.

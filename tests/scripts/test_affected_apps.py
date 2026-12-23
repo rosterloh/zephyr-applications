@@ -28,6 +28,10 @@ def test_common_module_with_suites_affects_common() -> None:
     assert affected("applications/common/telemetry_batch/telemetry_batch.c") == ["common"]
 
 
+def test_common_module_with_suites_and_users_affects_both() -> None:
+    assert affected("applications/common/stats/app_stats.h") == ["common", "data_collection"]
+
+
 def test_docs_and_host_tests_affect_nothing() -> None:
     assert affected("README.md", "docs/x.md", ".claude/settings.json", "tests/rasprover/test_ros_topics.py") == []
 
