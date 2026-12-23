@@ -95,6 +95,7 @@ enum route {
 	ROUTE_PSTOP_PEER,
 	ROUTE_PSTOP_PEERS,
 	ROUTE_ROLE,
+	ROUTE_CLEAR_BONDS,
 	ROUTE_RING_OFFSET,
 	ROUTE_RING_LED1,
 	ROUTE_HEALTH,
@@ -252,6 +253,9 @@ static int route_handler(struct http_client_ctx *client, enum http_transaction_s
 	case ROUTE_ROLE:
 		pstop_api_role(post, url, r->auth, body, sizeof(body), &rsp);
 		break;
+	case ROUTE_CLEAR_BONDS:
+		pstop_api_clear_bonds(post, url, r->auth, body, sizeof(body), &rsp);
+		break;
 	case ROUTE_RING_OFFSET:
 		pstop_api_ring_offset(url, body, sizeof(body), &rsp);
 		break;
@@ -350,6 +354,7 @@ ROUTE_DETAIL(state_detail, GET, ROUTE_STATE, JSON);
 ROUTE_DETAIL(pstop_peer_detail, POST, ROUTE_PSTOP_PEER, JSON);
 ROUTE_DETAIL(pstop_peers_detail, POST, ROUTE_PSTOP_PEERS, JSON);
 ROUTE_DETAIL(role_detail, GET | POST, ROUTE_ROLE, JSON);
+ROUTE_DETAIL(clear_bonds_detail, GET | POST, ROUTE_CLEAR_BONDS, JSON);
 ROUTE_DETAIL(ring_offset_detail, POST, ROUTE_RING_OFFSET, JSON);
 ROUTE_DETAIL(ring_led1_detail, POST, ROUTE_RING_LED1, JSON);
 ROUTE_DETAIL(health_detail, GET, ROUTE_HEALTH, JSON);
@@ -368,6 +373,8 @@ HTTP_RESOURCE_DEFINE(state_res, pstop_http, "/state.json", &state_detail);
 HTTP_RESOURCE_DEFINE(pstop_peer_res, pstop_http, "/api/pstop_peer", &pstop_peer_detail);
 HTTP_RESOURCE_DEFINE(pstop_peers_res, pstop_http, "/api/pstop_peers", &pstop_peers_detail);
 HTTP_RESOURCE_DEFINE(role_res, pstop_http, "/api/role", &role_detail);
+HTTP_RESOURCE_DEFINE(clear_bonds_res, pstop_http, "/api/pstop_clear_bonds_on_boot",
+		     &clear_bonds_detail);
 HTTP_RESOURCE_DEFINE(ring_offset_res, pstop_http, "/api/ring_offset", &ring_offset_detail);
 HTTP_RESOURCE_DEFINE(ring_led1_res, pstop_http, "/api/ring_led1", &ring_led1_detail);
 HTTP_RESOURCE_DEFINE(health_res, pstop_http, "/api/health", &health_detail);

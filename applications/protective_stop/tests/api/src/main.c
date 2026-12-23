@@ -205,6 +205,7 @@ static void api_before(void *fixture)
 		(void)pstop_lockstep_request_reconfigure(slot);
 	}
 	(void)app_settings_set_operator(false);
+	(void)app_settings_set_clear_bonds_on_boot(false);
 	(void)app_settings_set_ring_offset(0U);
 	leds_locate(false);
 	tick();
@@ -221,6 +222,7 @@ ZTEST(api, test_state_has_what_upstream_tools_read)
 		"\"fw_ver\":\"9.8.7\"",
 		"\"fw_sha\":",
 		"\"role\":\"stop_only\"",
+		"\"clear_bonds_on_boot\":false",
 		"\"device_id\":3232235781",
 		"\"l0\":",
 		"\"l1\":",
@@ -450,6 +452,56 @@ ZTEST(api, test_role_get_and_set)
 	pstop_api_role(true, "/api/role?role=stop_only", AUTH_OK, body, sizeof(body), &rsp);
 	zassert_equal(rsp.status, 200);
 	zassert_false(app_settings_is_operator());
+}
+
+ZTEST(api, test_clear_bonds_get_is_open_set_needs_admin)
+{
+	static const char *const bad[] = {
+		NULL,
+		"",
+		AUTH_UPSTREAM,
+		AUTH_WRONG_USER,
+	};
+
+	/* Like upstream: anyone may read the flag. */
+	pstop_api_clear_bonds(false, "/api/pstop_clear_bonds_on_boot", NULL, body, sizeof(body),
+			      &rsp);
+	zassert_equal(rsp.status, 200);
+	assert_body("{\"ok\":true,\"clear_bonds_on_boot\":false}");
+
+	for (size_t i = 0; i < ARRAY_SIZE(bad); i++) {
+		pstop_api_clear_bonds(true, "/api/pstop_clear_bonds_on_boot?enable=1", bad[i], body,
+				      sizeof(body), &rsp);
+		zassert_true((rsp.status == 401) || (rsp.status == 403), "auth %zu", i);
+	}
+	zassert_false(app_settings_clear_bonds_on_boot(), "never set");
+}
+
+ZTEST(api, test_clear_bonds_set)
+{
+	REQUIRE_ADMIN();
+
+	pstop_api_clear_bonds(true, "/api/pstop_clear_bonds_on_boot?enable=1", AUTH_OK, body,
+			      sizeof(body), &rsp);
+	zassert_equal(rsp.status, 200);
+	assert_body("{\"ok\":true,\"clear_bonds_on_boot\":true,\"applies\":\"next_boot\"}");
+	zassert_true(app_settings_clear_bonds_on_boot());
+
+	pstop_api_state(body, sizeof(body), &rsp);
+	zassert_true(body_has("\"clear_bonds_on_boot\":true"));
+
+	pstop_api_clear_bonds(true, "/api/pstop_clear_bonds_on_boot?enable=2", AUTH_OK, body,
+			      sizeof(body), &rsp);
+	zassert_equal(rsp.status, 400);
+	pstop_api_clear_bonds(true, "/api/pstop_clear_bonds_on_boot", AUTH_OK, body, sizeof(body),
+			      &rsp);
+	zassert_equal(rsp.status, 400);
+	zassert_true(app_settings_clear_bonds_on_boot(), "a bad request changes nothing");
+
+	pstop_api_clear_bonds(true, "/api/pstop_clear_bonds_on_boot?enable=0", AUTH_OK, body,
+			      sizeof(body), &rsp);
+	zassert_equal(rsp.status, 200);
+	zassert_false(app_settings_clear_bonds_on_boot());
 }
 
 ZTEST(api, test_role_rejects_unknown_roles)
