@@ -34,6 +34,14 @@ static bool is_operator;
 static bool clear_bonds;
 static uint8_t ring_offset;
 
+/* Fallback peer, applied only when nothing has been provisioned yet. Matches
+ * upstream's machine_app defaults so a fresh native_sim build talks to it
+ * without any configuration. POST /api/pstop_peers overrides it.
+ */
+#define DEFAULT_MACHINE_IP   0x7F000001U /* 127.0.0.1 */
+#define DEFAULT_MACHINE_PORT 8890U
+#define DEFAULT_MACHINE_ID   0x01020304U
+
 static K_MUTEX_DEFINE(wifi_lock);
 static struct pstop_wifi_net wifi[PSTOP_WIFI_MAX];
 
@@ -220,6 +228,22 @@ int app_settings_set_peer(int slot, uint32_t ip, uint16_t port, uint32_t id)
 	}
 	(void)k_mutex_unlock(&peers_lock);
 	return ret;
+}
+
+void app_settings_apply_default_peer(void)
+{
+	struct pstop_peer peer0;
+
+	if (clear_bonds) {
+		return;
+	}
+
+	(void)app_settings_peer_get(0, &peer0);
+	if (!peer0.configured) {
+		LOG_WRN("no peer provisioned; using the built-in default");
+		(void)app_settings_set_peer(0, DEFAULT_MACHINE_IP, DEFAULT_MACHINE_PORT,
+					    DEFAULT_MACHINE_ID);
+	}
 }
 
 int app_settings_clear_peer(int slot)
