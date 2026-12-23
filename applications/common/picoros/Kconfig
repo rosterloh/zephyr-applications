@@ -10,6 +10,7 @@ menuconfig PICOROS
 	select ZENOH_PICO_QUERY
 	select ZENOH_PICO_QUERYABLE
 	select POSIX_API
+	select POSIX_NON_PORTABLE
 	help
 	  Build Pico-ROS (picoros + picoserdes) and Micro-CDR into the
 	  application. Pico-ROS speaks the rmw_zenoh wire conventions -- key
@@ -27,6 +28,9 @@ menuconfig PICOROS
 	  POSIX_API is selected because zenoh-pico's Zephyr platform layer
 	  calls clock_gettime(CLOCK_MONOTONIC), which picoros uses for the
 	  rmw attachment timestamp.
+
+	  POSIX_NON_PORTABLE is selected for pthread_setname_np(), which
+	  zephyr/patches/zenoh/0001 uses to name zenoh-pico's threads.
 
 	  ZENOH_PICO_QUERY and ZENOH_PICO_QUERYABLE are selected whether or not
 	  the application uses ROS services: picoros.c calls z_get(),
