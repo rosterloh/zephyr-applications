@@ -1,0 +1,9 @@
+/ {
+	chosen {
+		zephyr,camera = &fake_camera;
+	};
+
+	fake_camera: fake-camera {
+		compatible = "vnd,fake-camera";
+	};
+};
