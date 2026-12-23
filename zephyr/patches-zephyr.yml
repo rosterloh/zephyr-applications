@@ -3,8 +3,10 @@
 # Its own manifest for the checkout-command reason in zephyr/patches.yml.
 #
 # drivers/input/input_analog_axis.c and dts/bindings/input/analog-axis.yaml are
-# no longer patched (upstream 19cd5e04a92), but stay listed so checkouts and CI
-# caches carrying the old 0004 edits can still be reverted.
+# no longer patched (upstream 19cd5e04a92), nor is
+# subsys/net/lib/sockets/sockets_internal.h (0006, upstream 02c90e2a8c2), but
+# they stay listed so checkouts and CI caches carrying the old edits can still
+# be reverted.
 checkout-command: >-
   git checkout --
   subsys/task_wdt/task_wdt.c
@@ -64,18 +66,6 @@ patches:
       The ESP32-S3 LCD_CAM driver could only capture fixed-size frames
       and stopped after the first one; JPEG (OV3660 on the DFRobot DFR1154)
       lost frame headers and data at UXGA.
-  - path: zephyr/0006-net-sockets-declare-sock_fd_op_vtable-without-CONFIG.patch
-    sha256sum: cd29b06af53d28cf62d8836376f006af72ddbe90914af456d4122e87a5bee127
-    module: deps/zephyr
-    author: Richard Osterloh
-    email: richard.osterloh@gmail.com
-    date: 2026-11-18
-    upstreamable: true
-    comments: |
-      Upstream 34dd049cf references sock_fd_op_vtable behind
-      IS_ENABLED(CONFIG_NET_NATIVE), but the extern is under #if, so
-      offload-only builds (prusa_cam integration on native_sim) fail.
-      Drop once upstream fixes it.
   - path: zephyr/0007-net-dns-read-datagrams-without-blocking-in-socket-ha.patch
     sha256sum: 7318e47c9e02e0a03b54bef2e4902d6b9eefa771c2e1aa7df4306b420330d1f5
     module: deps/zephyr
