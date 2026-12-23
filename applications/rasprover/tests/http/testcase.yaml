@@ -1,0 +1,10 @@
+tests:
+  rasprover.http:
+    tags:
+      - rasprover
+      - http
+      - net
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
