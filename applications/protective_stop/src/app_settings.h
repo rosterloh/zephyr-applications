@@ -42,6 +42,12 @@ int app_settings_peer_get(int slot, struct pstop_peer *out);
 /* Set and persist a peer slot. Returns 0 or -errno (-EINVAL for a bad slot). */
 int app_settings_set_peer(int slot, uint32_t ip, uint16_t port, uint32_t id);
 
+/* Boot step after app_settings_init(): give an unprovisioned remote the
+ * built-in default machine in slot 0. Does nothing with clear-bonds-on-boot
+ * on, where an empty table is the point.
+ */
+void app_settings_apply_default_peer(void);
+
 /* Empty and persist a peer slot. */
 int app_settings_clear_peer(int slot);
 

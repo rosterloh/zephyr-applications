@@ -20,6 +20,13 @@ static void *suite_setup(void)
 	return NULL;
 }
 
+/* A test that fails with the flag on must not wipe the next test's peers. */
+static void after_each(void *fixture)
+{
+	ARG_UNUSED(fixture);
+	(void)app_settings_set_clear_bonds_on_boot(false);
+}
+
 ZTEST(app_settings, test_peers_default_to_unconfigured)
 {
 	for (int slot = 0; slot < PSTOP_MAX_MACHINES; slot++) {
@@ -213,4 +220,43 @@ ZTEST(app_settings, test_clear_bonds_on_boot_erases_peers)
 	zassert_false(peer.configured, "erase persisted");
 }
 
-ZTEST_SUITE(app_settings, NULL, suite_setup, NULL, NULL, NULL);
+/* The settings steps of main(), in its order. */
+static void boot(void)
+{
+	zassert_ok(app_settings_init(), "settings init");
+	app_settings_apply_default_peer();
+}
+
+ZTEST(app_settings, test_clear_bonds_on_boot_skips_default_peer)
+{
+	struct pstop_peer peer;
+
+	zassert_ok(app_settings_set_peer(0, 0xC0A80101U, 8890U, 0x99U), "set");
+	zassert_ok(app_settings_set_clear_bonds_on_boot(true), "enable");
+
+	for (int n = 1; n <= 2; n++) {
+		boot();
+		for (int slot = 0; slot < PSTOP_MAX_MACHINES; slot++) {
+			zassert_ok(app_settings_peer_get(slot, &peer));
+			zassert_false(peer.configured, "boot %d: slot %d not empty", n, slot);
+		}
+	}
+}
+
+ZTEST(app_settings, test_unprovisioned_boot_gets_default_peer)
+{
+	struct pstop_peer peer;
+
+	zassert_false(app_settings_clear_bonds_on_boot(), "flag off");
+	zassert_ok(app_settings_clear_peer(0), "unprovision");
+
+	boot();
+
+	zassert_ok(app_settings_peer_get(0, &peer));
+	zassert_true(peer.configured, "default applied");
+	zassert_equal(peer.ip, 0x7F000001U, "ip");
+	zassert_equal(peer.port, 8890U, "port");
+	zassert_equal(peer.id, 0x01020304U, "machine id");
+}
+
+ZTEST_SUITE(app_settings, NULL, suite_setup, NULL, after_each, NULL);
